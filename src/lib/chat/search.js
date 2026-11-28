@@ -331,8 +331,9 @@ export function toCard(u, rate, lang = "ru") {
 const CAT_TYPES = new Set(["apartment", "house", "commercial", "office", "land", "warehouse", "garage"]);
 
 // Ссылка на каталог с теми фильтрами, которые каталог умеет (deal, city, cat/new, rooms, pmin/pmax, amin/amax).
-// Фильтра «цена за м²», этажа, района и «у моря» в каталоге нет: тогда ссылка шире выдачи (exact=false).
-function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, sort }) {
+// Цена за м² (T-20261129-07): каталог понимает ppm_min / ppm_max и сортировку ppm_asc (для продажи и «Все»).
+// Фильтра этажа, района и «у моря» в каталоге нет: тогда ссылка шире выдачи (exact=false).
+function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, ppmMin, ppmMax, sort }) {
   const p = new URLSearchParams();
   let exact = true;
   if (deal) p.set("deal", deal);
@@ -342,15 +343,15 @@ function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, sort }) {
   else if (CAT_TYPES.has(type)) p.set("cat", type);
   else if (type) exact = false;
   if (rooms != null && !Number.isNaN(rooms) && type !== "studio") p.set("rooms", String(Math.min(4, Math.max(0, rooms))));
-  if (ppm) {
-    exact = false; // каталог не фильтрует по цене за м²: даём каталог по сделке/городу, от дешёвых
-    p.set("sort", "price_asc");
-  } else {
-    if (sort === "price_asc" || sort === "price_desc") p.set("sort", sort);
-    // каталог сравнивает цену без пересчёта валют: бюджет передаём только в USD
-    if (String(a.currency || "").toUpperCase() === "GEL") { if (bmin || bmax) exact = false; }
-    else { if (bmin) p.set("pmin", String(Math.round(bmin))); if (bmax) p.set("pmax", String(Math.round(bmax))); }
+  if (ppmMin || ppmMax) {
+    if (deal && deal !== "sale") exact = false; // у аренды каталог цену за м² не считает
+    else { if (ppmMin) p.set("ppm_min", String(Math.round(ppmMin))); if (ppmMax) p.set("ppm_max", String(Math.round(ppmMax))); }
   }
+  if (ppm || sort === "ppm_asc") { if (!deal || deal === "sale") p.set("sort", "ppm_asc"); }
+  else if (sort === "price_asc" || sort === "price_desc") p.set("sort", sort);
+  // каталог сравнивает цену без пересчёта валют: бюджет передаём только в USD
+  if (String(a.currency || "").toUpperCase() === "GEL") { if (bmin || bmax) exact = false; }
+  else { if (bmin) p.set("pmin", String(Math.round(bmin))); if (bmax) p.set("pmax", String(Math.round(bmax))); }
   if (a.area_min) p.set("amin", String(Math.round(Number(a.area_min))));
   if (a.area_max) p.set("amax", String(Math.round(Number(a.area_max))));
   if (a.floor_min || a.floor_max || String(a.district || "").trim() || a.near_sea === true || a.near_sea === "true") exact = false;
@@ -610,7 +611,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     String(y.created_at || "").localeCompare(String(x.created_at || "")));
 
   const linkCity = used.cities.length === 1 ? used.cities[0] : (used.cities.includes(city) && SUBURBS.has(city) && used.cities.length > 1 ? used.cities.find((c) => !SUBURBS.has(c)) || city : city);
-  const link = catalogLink({ deal, city: linkCity, type: used.type === "office" ? "commercial" : used.type, rooms: used.rooms, a: used.a, bmin: used.bmin, bmax: used.bmax, ppm: byPpm && (used.ppmMin || used.ppmMax), sort });
+  const link = catalogLink({ deal, city: linkCity, type: used.type === "office" ? "commercial" : used.type, rooms: used.rooms, a: used.a, bmin: used.bmin, bmax: used.bmax, ppm: byPpm && (used.ppmMin || used.ppmMax), ppmMin: used.ppmMin, ppmMax: used.ppmMax, sort });
   const items = ranked.slice(0, limit).map((u) => {
     const c = toCard(u, rate, lang);
     const s = fst.get(u);

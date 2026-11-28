@@ -9,6 +9,7 @@ import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, cityLabel, amenLabel } from "@/lib/dict";
 import { CATALOG_AMENITIES } from "@/lib/amenities";
+import { getUsdGel } from "@/lib/rate";
 
 export const revalidate = 300;
 
@@ -74,6 +75,9 @@ const SORTS = [
   { key: "price_desc", lk: "sort_price_desc" },
   { key: "area_asc", lk: "sort_area_asc" },
   { key: "area_desc", lk: "sort_area_desc" },
+  // T-20261129-07: цена за м², только для продажи и «Все» (для аренды и посуточно не показываются)
+  { key: "ppm_asc", lk: "sort_ppm_asc", sale: true },
+  { key: "ppm_desc", lk: "sort_ppm_desc", sale: true },
 ];
 const AMENITIES = CATALOG_AMENITIES; // общий список: lib/amenities.js (T-20261128-07 п. 1)
 const priceVal = (u) => u.priceNum || (parseInt(String(u.price || "").replace(/[^\d]/g, ""), 10) || 0);
@@ -96,7 +100,20 @@ export default async function CatalogPage({ searchParams }) {
   const nc = sp.nc === "1";
   const managed = sp.managed === "1";
   const amenSel = [].concat(sp.amen || []).filter(Boolean);
-  const sort = SORTS.some((s) => s.key === sp.sort) ? sp.sort : "rec";
+  // T-20261129-07: цена за м² (ppm_min, ppm_max, сортировки ppm_asc / ppm_desc) действует для продажи и «Все».
+  // В выборку с этим фильтром попадают только объявления о продаже с ценой и площадью > 0; лари пересчитываются в $ по курсу.
+  const ppmOn = !deal || deal === "sale";
+  const ppmMin = ppmOn ? (parseInt(sp.ppm_min, 10) || 0) : 0;
+  const ppmMax = ppmOn ? (parseInt(sp.ppm_max, 10) || 0) : 0;
+  const sorts = SORTS.filter((s) => !s.sale || ppmOn);
+  const sort = sorts.some((s) => s.key === sp.sort) ? sp.sort : "rec";
+  const ppmUsed = ppmMin > 0 || ppmMax > 0 || sort === "ppm_asc" || sort === "ppm_desc";
+  const rate = ppmUsed ? (Number(await getUsdGel().catch(() => 2.7)) || 2.7) : 2.7;
+  const ppmOf = (u) => {
+    const v = priceVal(u), ar = Number(u.area) || 0;
+    if (u.deal !== "sale" || !(v > 0) || !(ar > 0)) return 0;
+    return (u.currency === "GEL" ? v / rate : v) / ar;
+  };
   const q = (sp.q || "").toString().trim();
 
   let units = await getAllUnits();
@@ -119,6 +136,7 @@ export default async function CatalogPage({ searchParams }) {
   if (pmax) units = units.filter((u) => { const v = priceVal(u); return v > 0 && v <= pmax; });
   if (amin) units = units.filter((u) => (u.area || 0) >= amin);
   if (amax) units = units.filter((u) => (u.area || 0) > 0 && u.area <= amax);
+  if (ppmMin || ppmMax) units = units.filter((u) => { const v = ppmOf(u); return v > 0 && (!ppmMin || v >= ppmMin) && (!ppmMax || v <= ppmMax); });
   if (ymin) units = units.filter((u) => u.year && parseInt(u.year, 10) >= ymin);
   if (nc) units = units.filter((u) => u.noCommission);
   if (managed) units = units.filter((u) => u.managed);
@@ -131,6 +149,8 @@ export default async function CatalogPage({ searchParams }) {
   else if (sort === "price_desc") units = [...units].sort((a, b) => (priceVal(b) || 0) - (priceVal(a) || 0));
   else if (sort === "area_asc") units = [...units].sort((a, b) => (a.area || Infinity) - (b.area || Infinity));
   else if (sort === "area_desc") units = [...units].sort((a, b) => (b.area || 0) - (a.area || 0));
+  else if (sort === "ppm_asc") units = [...units].sort((a, b) => (ppmOf(a) || Infinity) - (ppmOf(b) || Infinity));
+  else if (sort === "ppm_desc") units = [...units].sort((a, b) => (ppmOf(b) || 0) - (ppmOf(a) || 0));
 
   // Пагинация: total — все отфильтрованные, на странице — срез по PAGE_SIZE.
   const total = units.length;
@@ -170,6 +190,8 @@ export default async function CatalogPage({ searchParams }) {
     for (const [key, val] of Object.entries(sp)) { if (Array.isArray(val)) val.forEach((x) => p.append(key, x)); else if (val != null) p.set(key, val); }
     if (v) p.set(k, v); else p.delete(k);
     if (k !== "page") p.delete("page"); // смена любого фильтра/сортировки/поиска возвращает на 1-ю страницу
+    // переход на аренду или посуточно: цена за м² к ним не относится, из ссылки убираем
+    if (k === "deal" && (v === "rent" || v === "daily")) { p.delete("ppm_min"); p.delete("ppm_max"); if (/^ppm_/.test(p.get("sort") || "")) p.delete("sort"); }
     const s = p.toString(); return withLang(lang, "/catalog" + (s ? "?" + s : ""));
   };
 
@@ -188,7 +210,7 @@ export default async function CatalogPage({ searchParams }) {
     pageNums.sort((a, b) => a - b);
   }
 
-  const sortCur = SORTS.find((s) => s.key === sort) || SORTS[0];
+  const sortCur = sorts.find((s) => s.key === sort) || sorts[0];
 
   return (
     <div className="wrap" style={{ paddingTop: 22, paddingBottom: 40 }}>
@@ -211,7 +233,7 @@ export default async function CatalogPage({ searchParams }) {
         <details className="sortbox">
           <summary><span className="sort-cur">{t("sort_label")}: {t(sortCur.lk)}</span><span className="sort-caret">⌄</span></summary>
           <div className="sort-menu">
-            {SORTS.map((s) => (
+            {sorts.map((s) => (
               <Link key={s.key} href={qs("sort", s.key === "rec" ? "" : s.key)} className={"sort-opt" + (s.key === sort ? " active" : "")}>{t(s.lk)}</Link>
             ))}
           </div>
@@ -255,6 +277,16 @@ export default async function CatalogPage({ searchParams }) {
           <label>{t("f_areaTo")}
             <input name="amax" defaultValue={amax || ""} inputMode="numeric" placeholder="200" />
           </label>
+          {ppmOn && (
+            <label>{t("f_ppmFrom")}
+              <input name="ppm_min" defaultValue={ppmMin || ""} inputMode="numeric" placeholder="0" />
+            </label>
+          )}
+          {ppmOn && (
+            <label>{t("f_ppmTo")}
+              <input name="ppm_max" defaultValue={ppmMax || ""} inputMode="numeric" placeholder="1000" />
+            </label>
+          )}
         </div>
         <div className="cf-amen">
           {AMENITIES.map((a) => (
