@@ -407,7 +407,7 @@ function filterUnits(units, q, rate) {
     list = list.filter((u) => {
       const p = unitPt(u);
       if (q.zoneNear) { if (!p || isRough(u)) return false; const d = q.zoneDist(u); return d > 0 && d <= q.zoneNear; }
-      if (p) return inPolygon(p.lat, p.lng, z.p);
+      if (p && !isRough(u)) return inPolygon(p.lat, p.lng, z.p); // грубая точка в район по карте не засчитывается
       const hay = [u.building?.name, u.building?.name_en, u.building?.name_ka].filter(Boolean).join(" ").toLowerCase();
       return z.syn.some((n) => hay.includes(n));
     });

@@ -40,7 +40,32 @@ class CatalogUnavailable extends Error {}
 // Привязка объявлений к домам (таблица listing_geo, T-20261129-02): расстояния Tati считает от центра дома.
 // Привязка действует, пока точку объявления не меняли (как на карте, api/map-points). rough = дом не найден:
 // расстояние по такому объявлению клиенту не называется. Нет таблицы или сбой → работаем по точкам объявлений.
-async function withGeo(list) {
+// «Общая точка»: геокодер, не найдя адрес, ставит объявление в условный центр (29.11: «Качиньских» стояла на
+// площади Европы и попадала в «Старый город»). Признак: одна и та же точка у объявлений с разных улиц.
+// Такие точки считаем грубыми (geo.rough): в район по карте не попадают, расстояние по ним не называется.
+const streetKey = (u) => {
+  const words = String(u.building?.name || "").toLowerCase().replace(/ё/g, "е").split(/[^a-zа-яა-ჿ]+/i).filter((w) => w.length >= 5 && !/^(улица|улице|street|проспект|переулок|батуми|batumi)$/.test(w));
+  return words.sort((a, b) => b.length - a.length)[0] || "";
+};
+function markSharedPoints(list) {
+  const groups = new Map();
+  for (const u of list) {
+    const la = u.lat != null ? u.lat : u.building?.lat, ln = u.lng != null ? u.lng : u.building?.lng;
+    if (typeof la !== "number" || typeof ln !== "number") continue;
+    const k = la.toFixed(5) + "," + ln.toFixed(5);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(u);
+  }
+  const bad = new Set();
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const streets = new Set(g.map(streetKey).filter(Boolean));
+    if (streets.size >= 2) g.forEach((u) => bad.add(u));
+  }
+  return bad.size ? list.map((u) => (bad.has(u) && !(u.geo && !u.geo.rough) ? { ...u, geo: { rough: true, why: "shared" } } : u)) : list;
+}
+async function withGeo(list0) {
+  const list = markSharedPoints(list0);
   let geo = [];
   try { geo = await fetchAll("listing_geo", "listing_id, lat, lng, src_lat, src_lng, rough"); } catch { return list; }
   if (!Array.isArray(geo) || !geo.length) return list;
