@@ -136,7 +136,14 @@ export function houseFromAddress(addr) {
   const m = s.match(/,\s*(?:д\.?|дом|№)?\s*(\d{1,4}\s?[a-zа-яა-ჰ]?(?:[\/-]\d{1,4})?)\s*(?:,|$)/i) || s.match(/\s(\d{1,4}\s?[a-zа-яა-ჰ]?(?:[\/-]\d{1,4})?)\s*$/i);
   return m ? normHouse(m[1]) : "";
 }
-const houseEq = (a, b) => !!a && !!b && (a === b || a.split("/")[0] === b.split("/")[0]);
+// Совпадение номера из адреса (a) с номером здания (b): точное; «73/75» в адресе подходит к зданию 73 или 75;
+// здание «18/34» подходит к адресу «18», только если точка уже в самом здании или вплотную (иначе это чужая улица).
+function houseEq(a, b, d) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.includes("/") && a.split("/").includes(b)) return true;
+  return d <= 10 && b.includes("/") && b.split("/").includes(a);
+}
 
 export const HOUSE_RADIUS_M = 60; // здание с тем же номером дома ищем чуть шире, чем просто ближайшее
 
@@ -150,7 +157,7 @@ export function snapPoint(pt, buildings, opts = {}) {
   for (const b of buildings) {
     const d = distToPolysM(pt, b.polys);
     if (d < bestD || (d === bestD && best && areaM2(b.polys) < areaM2(best.polys))) { bestD = d; best = b; }
-    if (house && d <= HOUSE_RADIUS_M && d < hbD && houseEq(house, normHouse(b.housenumber))) { hbD = d; hb = b; }
+    if (house && d <= HOUSE_RADIUS_M && d < hbD && houseEq(house, normHouse(b.housenumber), d)) { hbD = d; hb = b; }
   }
   if (hb) return { b: hb, dist: Math.round(hbD), inside: hbD === 0, by: "house" };
   if (!best || bestD > radiusM) return null;
@@ -248,13 +255,32 @@ export async function fetchBuildings(points, { radiusM, fetchImpl, timeoutMs = 2
   return { ok: false, buildings: [], error: lastErr };
 }
 
-// Привязка пачки точек. items: [{ id, lat, lng, address? }] → [{ id, key, lat, lng, dist, inside, by, rough, street, housenumber, name }].
-// rough = здание в радиусе не найдено (метка остаётся на исходной точке, объявление уходит на проверку адреса).
+// Привязка пачки точек. items: [{ id, lat, lng, address?, noHouse?, src?: [lat, lng] }]
+//   → [{ id, key, lat, lng, dist, inside, by, rough, why, street, housenumber, name }].
+// rough = привязки нет, метка остаётся на исходной точке, адрес надо проверить. Причины (why):
+//   none     — в радиусе 40 м нет здания;
+//   shared   — в одной и той же точке стоят объявления с разными адресами (точка поставлена «по улице» или по умолчанию);
+//   mismatch — ближайший дом найден, но его номер не тот, что в адресе объявления (и дома с нужным номером рядом нет).
+// noHouse — не сверять номер дома (точка взята из карточки ЖК, а не из адреса).
+const normAddr = (s) => String(s || "").toLowerCase().replace(/^(ул\.?|улица|просп\.?|проспект|пр-т)\s*/i, "").replace(/[^a-zа-яё0-9ა-ჿ]+/gi, "");
 export function snapItems(items, buildings, radiusM = SNAP_RADIUS_M) {
+  const at = new Map(); // исходная точка → разные адреса в ней
+  for (const it of items) {
+    const p = it.src || [it.lat, it.lng];
+    const k = Number(p[0]).toFixed(5) + "," + Number(p[1]).toFixed(5);
+    if (!at.has(k)) at.set(k, new Set());
+    at.get(k).add(normAddr(it.address));
+    it._k = k;
+  }
   return items.map((it) => {
-    const hit = snapPoint([it.lng, it.lat], buildings, { radiusM, house: houseFromAddress(it.address) });
-    if (!hit) return { id: it.id, key: null, lat: it.lat, lng: it.lng, dist: null, inside: false, by: "", rough: true, street: "", housenumber: "", name: "" };
+    const none = (why) => ({ id: it.id, key: null, lat: it.lat, lng: it.lng, dist: null, inside: false, by: "", rough: true, why, street: "", housenumber: "", name: "" });
+    if (!it.noHouse && at.get(it._k).size > 1) return none("shared");
+    const house = it.noHouse ? "" : houseFromAddress(it.address);
+    const hit = snapPoint([it.lng, it.lat], buildings, { radiusM, house });
+    if (!hit) return none("none");
     const b = hit.b;
-    return { id: it.id, key: b.key, lat: Math.round(b.center[1] * 1e6) / 1e6, lng: Math.round(b.center[0] * 1e6) / 1e6, dist: hit.dist, inside: hit.inside, by: hit.by, rough: false, street: b.street, housenumber: b.housenumber, name: b.name };
+    const bn = normHouse(b.housenumber);
+    if (hit.by === "near" && house && bn && !houseEq(house, bn, 0)) return { ...none("mismatch"), housenumber: b.housenumber, dist: hit.dist };
+    return { id: it.id, key: b.key, lat: Math.round(b.center[1] * 1e6) / 1e6, lng: Math.round(b.center[0] * 1e6) / 1e6, dist: hit.dist, inside: hit.inside, by: hit.by, rough: false, why: "", street: b.street, housenumber: b.housenumber, name: b.name };
   });
 }

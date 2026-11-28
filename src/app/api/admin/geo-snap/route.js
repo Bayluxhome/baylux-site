@@ -82,12 +82,12 @@ export async function GET(req) {
   const got = osm ? await fetchBuildings(pts, { timeoutMs: 15000 }) : await buildingsForPoints(pts, { token: MAPBOX_TOKEN });
   if (!got.ok) return Response.json({ ok: false, error: osm ? "overpass" : "tiles", detail: got.error, pending: cand.length }, { status: 502 });
 
-  const snapped = snapItems(batch, got.buildings);
+  const snapped = snapItems(batch.map((c) => ({ id: c.id, lat: c.lat, lng: c.lng, address: c.address, noHouse: c.viaComplex, src: [c.src_lat, c.src_lng] })), got.buildings);
   const results = snapped.map((s, i) => {
     const c = batch[i];
     return {
       id: c.id, tier: c.tier, address: c.address, complex: c.complex, slug: c.slug,
-      from: [c.src_lat, c.src_lng], to: s.rough ? null : [s.lat, s.lng], key: s.key, by: s.rough ? "" : (c.viaComplex ? "complex" : s.by), dist: s.dist, rough: s.rough,
+      from: [c.src_lat, c.src_lng], to: s.rough ? null : [s.lat, s.lng], key: s.key, by: s.rough ? "" : (c.viaComplex ? "complex" : s.by), dist: s.dist, rough: s.rough, why: s.why || undefined,
       osm: [s.street, s.housenumber, s.name].filter(Boolean).join(", "),
     };
   });
@@ -98,7 +98,7 @@ export async function GET(req) {
       const c = batch[i];
       return {
         listing_id: c.id, building_key: s.key, lat: s.rough ? null : s.lat, lng: s.rough ? null : s.lng, src_lat: c.src_lat, src_lng: c.src_lng,
-        dist_m: s.dist, method: s.rough ? "" : (c.viaComplex ? "complex" : s.by), rough: s.rough,
+        dist_m: s.dist, method: s.rough ? (s.why || "none") : (c.viaComplex ? "complex" : s.by), rough: s.rough,
         osm_street: s.street || null, osm_house: s.housenumber || null, osm_name: s.name || null, updated_at: new Date().toISOString(),
       };
     });
@@ -108,7 +108,7 @@ export async function GET(req) {
   return Response.json({
     ok: !writeError, hasTable, apply, written, writeError: writeError || undefined,
     pending: cand.length - (apply && !writeError && !force ? batch.length : 0), batch: batch.length, buildings: got.buildings.length, ms: Date.now() - t0, via: got.via || "tiles:" + got.tiles,
-    stat: { house: results.filter((r) => r.by === "house").length, inside: results.filter((r) => r.by === "inside").length, near: results.filter((r) => r.by === "near").length, complex: results.filter((r) => r.by === "complex").length, rough: results.filter((r) => r.rough).length },
+    stat: { house: results.filter((r) => r.by === "house").length, inside: results.filter((r) => r.by === "inside").length, near: results.filter((r) => r.by === "near").length, complex: results.filter((r) => r.by === "complex").length, rough: results.filter((r) => r.rough).length, shared: results.filter((r) => r.why === "shared").length, mismatch: results.filter((r) => r.why === "mismatch").length, none: results.filter((r) => r.why === "none").length },
     results,
   }, { headers: { "Cache-Control": "no-store" } });
 }
