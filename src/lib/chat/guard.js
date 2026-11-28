@@ -9,6 +9,7 @@
 // ДО записи; IP хранится только как короткий хэш. Нет таблицы — журнал молча пропускается.
 import { createHash } from "crypto";
 import { supa } from "@/lib/supabase";
+import { verifySession, isSuperAdmin } from "@/lib/session";
 
 export const LIMITS = {
   IP_PER_10MIN: 30,     // сообщений с одного IP за 10 минут
@@ -57,7 +58,18 @@ export function maskPII(s) {
 
 // Тестовый режим (как у Анны ZOND): заголовок x-hanna-test совпадает с HANNA_TEST_TOKEN.
 // Пустая переменная = режим выключен. Сравнение за постоянное время.
+// Второй способ (29.11, прогон tests/tati_eval.json через браузер): вошедший супер-админ
+// (сессия bx_session, как в админке) И заголовок x-tati-eval: 1. Токен при этом не нужен.
+// Чужой сайт такой заголовок без разрешения CORS отправить не может, обычный чат его не шлёт.
+function superAdminEval(req) {
+  if (req.headers.get("x-tati-eval") !== "1") return false;
+  try {
+    const m = /(?:^|;\s*)bx_session=([^;]+)/.exec(req.headers.get("cookie") || "");
+    return !!m && isSuperAdmin(verifySession(decodeURIComponent(m[1])));
+  } catch { return false; }
+}
 export function isTestRequest(req) {
+  if (superAdminEval(req)) return true;
   const want = String(process.env.HANNA_TEST_TOKEN || "");
   const got = String(req.headers.get("x-hanna-test") || "");
   if (want.length < 16 || got.length !== want.length) return false;
