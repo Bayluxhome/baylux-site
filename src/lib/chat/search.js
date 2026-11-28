@@ -367,7 +367,8 @@ function filterUnits(units, q, rate) {
   let list = Array.isArray(units) ? units : [];
   if (deal) list = list.filter((u) => u.deal === deal);
   // Поиск по расстоянию от ориентира: только объявления с координатами, не дальше радиуса.
-  if (q.nearPt) list = list.filter((u) => { const d = q.distOf(u); return d != null && d <= (q.nearR || Infinity); });
+  // Объявление с «общей» (заведомо условной) точкой по расстоянию не ищем вовсе: его место на карте неизвестно.
+  if (q.nearPt && !(q.zone && !Number.isFinite(q.nearR))) list = list.filter((u) => { if (u.geo && u.geo.why === "shared") return false; const d = q.distOf(u); return d != null && d <= (q.nearR || Infinity); });
   if (deal === "daily") list = list.filter((u) => ["apartment", "house"].includes(unitCat(u.type)));
   if (cities.length && !q.nearPt) { // при поиске от ориентира место задаёт расстояние, а не город в базе
     list = list.filter((u) => {
@@ -449,12 +450,12 @@ function widenSteps(q) {
   const steps = [];
   let cur = { ...q, a: { ...q.a } };
   const push = (code, mut) => { cur = { ...cur, a: { ...cur.a } }; mut(cur); steps.push({ code, q: cur }); };
-  // Ориентир: сначала шире радиус (800 → 1500 → 2500 м), остальные условия не трогаем.
-  if (!cur.nearPt && cur.altPt) push("district_by_distance", (c) => { c.nearPt = c.altPt; c.nearR = c.altPt.lm?.r || NEAR_RADII[0]; c.district = ""; });
-  if (cur.nearPt) for (const R of NEAR_RADII) if (R > cur.nearR) push("radius_" + R, (c) => { c.nearR = R; });
   // Район-область: не нашли внутри → только «рядом с районом» по расстоянию от границы. Район НЕ снимаем и
   // случайное по городу не подсовываем (ошибка 29.11 01:46): дальше честное «в районе сейчас нет».
   if (cur.zone) { push("district_near", (c) => { c.zoneNear = ZONE_NEAR_M; }); return steps; }
+  // Ориентир: сначала шире радиус (800 → 1500 → 2500 м), остальные условия не трогаем.
+  if (!cur.nearPt && cur.altPt) push("district_by_distance", (c) => { c.nearPt = c.altPt; c.nearR = c.altPt.lm?.r || NEAR_RADII[0]; c.district = ""; });
+  if (cur.nearPt) for (const R of NEAR_RADII) if (R > cur.nearR) push("radius_" + R, (c) => { c.nearR = R; });
   if (cur.district) push("district_dropped", (c) => { c.district = ""; });
   const near = [...new Set(cur.cities.map((c) => NEAR_CITY[c]).filter(Boolean))];
   if (near.length && !cur.nearPt) push("nearby_city:" + near.join(","), (c) => { c.cities = [...new Set([...c.cities, ...near])]; });
@@ -530,9 +531,10 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     else if (lmD && !lmD.town) altPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD };
   }
   // Район-область (Старый город, Бони-Городок, районы-единицы Батуми): фильтр «точка внутри контура».
-  // Если клиент назвал ещё и ориентир (near), главным остаётся ориентир.
+  // Район и ориентир вместе («Старый город, ближе к Алфавитной башне»): район остаётся границей поиска,
+  // ориентир задаёт только порядок (от ближних к нему) и подпись расстояния.
   let zone = null;
-  if (district && !nearPt) {
+  if (district) {
     const fz = findDistrict(district);
     if (fz) {
       zone = fz.zone;
@@ -551,7 +553,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   };
   const refPt = nearPt || altPt;
   const rIn = Math.round(Number(a.radius_m) || 0);
-  const nearR0 = nearPt ? Math.min(5000, Math.max(200, rIn || nearPt.lm?.r || NEAR_RADII[0])) : 0;
+  const nearR0 = nearPt ? (zone && !rIn ? Infinity : Math.min(5000, Math.max(200, rIn || nearPt.lm?.r || NEAR_RADII[0]))) : 0;
   const dCache = new Map();
   const distOf = (u) => {
     if (!refPt) return null;
@@ -649,7 +651,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     const nearest = exactPts.length ? Math.round(Math.min(...exactPts.map(dOf))) : null;
     res.near = { place: nearName(nearPt, lg), radius_m: Number.isFinite(usedR) ? usedR : null, asked_radius_m: nearR0, ...(nearest != null ? { nearest_m: nearest } : {}) };
     const grew = widened.some((w) => /^radius_|^near_far$/.test(w));
-    res.near_note = "Поиск по расстоянию по прямой от ориентира «" + res.near.place + "». Расстояние считается от дома объявления. Если у варианта есть distance: обязательно назови его клиенту как есть. Если у варианта location_rough=true, его место на карте известно неточно: расстояние для него НЕ называй и не оценивай сама, скажи «точный адрес уточню». Варианты уже отсортированы от ближних к дальним."
+    res.near_note = (zone ? "Поиск внутри района, варианты отсортированы от ближних к ориентиру «" + res.near.place + "». " : "") + "Поиск по расстоянию по прямой от ориентира «" + res.near.place + "». Расстояние считается от дома объявления. Если у варианта есть distance: обязательно назови его клиенту как есть. Если у варианта location_rough=true, его место на карте известно неточно: расстояние для него НЕ называй и не оценивай сама, скажи «точный адрес уточню». Варианты уже отсортированы от ближних к дальним."
       + (grew ? " В радиусе " + nearR0 + " м подходящих нет, поиск расширен" + (Number.isFinite(usedR) ? " до " + usedR + " м" : " без ограничения расстояния") + ". Скажи честно: «ближе нет, вот ближайшие» и назови расстояние. Не говори «точных совпадений нет» и не говори «ничего нет»." : "");
   }
   if (nearUnresolved) {
