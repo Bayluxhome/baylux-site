@@ -18,7 +18,7 @@ export default function AdminMenu({ flags = {}, leadsNew = 0 }) {
   const peopleOn = is("/admin/users") || is("/admin/realtors");
 
   const work = [
-    { href: "/my", label: t("adm_my_day"), show: true, on: false },
+    { href: "/admin/day", label: t("adm_my_day"), show: true, on: is("/admin/day") },
     { href: "/admin/leads", label: t("adm_leads"), show: flags.leads, on: is("/admin/leads"), badge: leadsNew },
     { group: t("adm_crm"), show: true },
     { href: "/admin/crm/owners", label: t("adm_owners"), show: flags.crm, on: is("/admin/crm/owners"), sub: true },

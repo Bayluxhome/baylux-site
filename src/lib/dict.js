@@ -658,6 +658,7 @@ export const DICT = {
     rp_st_ok: "одобрен",
     rp_st_no: "отклонён",
     rp_st_wait: "на модерации",
+    day_tz: "время Батуми", day_today: "Сегодня", day_tomorrow: "Завтра", day_all: "Все", day_allday: "весь день", day_cal_h: "Календарь", day_cal_off: "Календарь не подключён. Нужна секретная iCal-ссылка календаря bayluxhome@gmail.com в переменной BAYLUX_ICAL_URL (Vercel).", day_cal_err: "Календарь сейчас не отвечает. Обновите страницу позже.", day_cal_empty: "Событий нет.", day_leads_h: "Заявки", day_leads_new_empty: "Новых заявок нет.", day_leads_work_empty: "Заявок в работе нет.", day_in_work_days: "в работе {n} дн.", day_show_h: "Показы", day_show_empty: "Показов нет.", day_obj_h: "Объекты собственников", day_free_h: "Освобождаются за 14 дней", day_free_empty: "В ближайшие 14 дней ничего не освобождается.", day_publish_h: "Выкладка: готово / снять / обновить", day_publish_empty: "Объектов к выкладке нет.",
   },
   en: {
     nav_sale: "Buy", nav_rent: "Rent", nav_new: "New buildings", nav_daily: "Daily", nav_services: "Services",
@@ -1299,6 +1300,7 @@ export const DICT = {
     rp_st_ok: "approved",
     rp_st_no: "rejected",
     rp_st_wait: "under review",
+    day_tz: "Batumi time", day_today: "Today", day_tomorrow: "Tomorrow", day_all: "All", day_allday: "all day", day_cal_h: "Calendar", day_cal_off: "Calendar is not connected. The secret iCal address of the bayluxhome@gmail.com calendar is needed in the BAYLUX_ICAL_URL variable (Vercel).", day_cal_err: "The calendar is not responding now. Refresh the page later.", day_cal_empty: "No events.", day_leads_h: "Requests", day_leads_new_empty: "No new requests.", day_leads_work_empty: "No requests in progress.", day_in_work_days: "in progress {n} d", day_show_h: "Viewings", day_show_empty: "No viewings.", day_obj_h: "Owner properties", day_free_h: "Becoming available in 14 days", day_free_empty: "Nothing becomes available in the next 14 days.", day_publish_h: "Publishing: ready / remove / update", day_publish_empty: "No properties to publish.",
   },
   ka: {
     nav_sale: "ყიდვა", nav_rent: "ქირა", nav_new: "ახალი კორპუსები", nav_daily: "დღიურად", nav_services: "სერვისები",
@@ -1940,6 +1942,7 @@ export const DICT = {
     rp_st_ok: "დამტკიცებული",
     rp_st_no: "უარყოფილი",
     rp_st_wait: "მოდერაციაზე",
+    day_tz: "ბათუმის დრო", day_today: "დღეს", day_tomorrow: "ხვალ", day_all: "ყველა", day_allday: "მთელი დღე", day_cal_h: "კალენდარი", day_cal_off: "კალენდარი არ არის მიერთებული. საჭიროა bayluxhome@gmail.com კალენდრის საიდუმლო iCal მისამართი BAYLUX_ICAL_URL ცვლადში (Vercel).", day_cal_err: "კალენდარი ახლა არ პასუხობს. მოგვიანებით განაახლეთ გვერდი.", day_cal_empty: "ღონისძიებები არ არის.", day_leads_h: "განაცხადები", day_leads_new_empty: "ახალი განაცხადები არ არის.", day_leads_work_empty: "მუშაობაში განაცხადები არ არის.", day_in_work_days: "მუშაობაშია {n} დღე", day_show_h: "ჩვენებები", day_show_empty: "ჩვენებები არ არის.", day_obj_h: "მესაკუთრეთა ობიექტები", day_free_h: "თავისუფლდება 14 დღეში", day_free_empty: "უახლოეს 14 დღეში არაფერი თავისუფლდება.", day_publish_h: "განთავსება: მზად არის / მოსახსნელია / განსაახლებელია", day_publish_empty: "განსათავსებელი ობიექტები არ არის.",
   },
 };
 
