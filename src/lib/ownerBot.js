@@ -3,7 +3,9 @@
 //     бот просит контакт, проверяет, что контакт свой (contact.user_id = id отправителя),
 //     пишет номер в site_users.phone_verified и только потом завершает вход на сайте (login_tokens);
 //  2) актуальность: раз в неделю вопрос «Объявление актуально?» [Да / Сдана / Снять],
-//     «Сдана» → «до какого числа?» → listings.available_from и напоминание за 7 дней,
+//     «Сдана» → «до какого числа?» → listings.available_from и напоминание за 14 дней (решение Дмитрия r64, 29.11),
+//     плюс в календарь Baylux (calendar_events): событие «Освобождается: адрес · собственник» на эту дату
+//     и задача-напоминание сотрудникам за 14 дней (T-20261129-09),
 //     нет ответа 7 дней → объявление снимается с публикации (status = rejected), не удаляется.
 // Колонки: sql/043_owner_actual.sql. Без них проверка актуальности отвечает need_sql и никому не пишет.
 //
@@ -15,7 +17,8 @@ const LANGS = ["ru", "en", "ka"];
 const DAY = 864e5;
 export const ASK_EVERY_DAYS = 7;   // спрашиваем раз в неделю
 export const SILENCE_DAYS = 7;     // нет ответа столько дней → снимаем с публикации
-export const REMIND_DAYS = 7;      // за сколько дней до «свободна с» напоминаем
+export const REMIND_DAYS = 14;     // за сколько дней до «свободна с» напоминаем (r64: за 2 недели, было 7)
+export const CAL_BY = "bot:actual-check"; // created_by у событий календаря, которые ставит бот
 const MAX_PER_OWNER = 5;           // не больше вопросов одному человеку за один запуск
 const SITE = "https://bayluxhome.com";
 
@@ -33,7 +36,7 @@ const TXT = {
     yes_ok: "Спасибо! Объявление остаётся на сайте. Спрошу снова через неделю.",
     rented_q: "Поздравляю! До какого числа сдана? Нажмите кнопку или напишите дату, например 15.03.2027.",
     m1: "1 месяц", m3: "3 месяца", m6: "6 месяцев", m12: "12 месяцев", m0: "Не знаю",
-    rented_ok: (d) => `Записала: свободна с ${d}. Объявление скрыто с сайта. За 7 дней до этой даты напомню и предложу вернуть его.`,
+    rented_ok: (d) => `Записала: свободна с ${d}. Объявление скрыто с сайта. За 14 дней до этой даты напомню и предложу вернуть его.`,
     rented_nodate: `Объявление скрыто с сайта. Вернуть его можно в кабинете: ${SITE}/my/objects`,
     off_ok: `Объявление снято с публикации, оно не удалено. Вернуть его можно в кабинете: ${SITE}/my/objects`,
     sold_ok: "Поздравляю! Объявление снято с публикации.",
@@ -62,7 +65,7 @@ const TXT = {
     yes_ok: "Thank you! The listing stays on the site. I will ask again in a week.",
     rented_q: "Congratulations! Until what date is it rented? Tap a button or type a date, e.g. 15.03.2027.",
     m1: "1 month", m3: "3 months", m6: "6 months", m12: "12 months", m0: "Not sure",
-    rented_ok: (d) => `Noted: available from ${d}. The listing is hidden from the site. I will remind you 7 days before that date and offer to bring it back.`,
+    rented_ok: (d) => `Noted: available from ${d}. The listing is hidden from the site. I will remind you 14 days before that date and offer to bring it back.`,
     rented_nodate: `The listing is hidden from the site. You can bring it back in your cabinet: ${SITE}/en/my/objects`,
     off_ok: `The listing is taken down, not deleted. You can bring it back in your cabinet: ${SITE}/en/my/objects`,
     sold_ok: "Congratulations! The listing is taken down.",
@@ -91,7 +94,7 @@ const TXT = {
     yes_ok: "გმადლობთ! განცხადება საიტზე რჩება. ერთ კვირაში ისევ გკითხავთ.",
     rented_q: "გილოცავთ! რა თარიღამდეა გაქირავებული? დააჭირეთ ღილაკს ან დაწერეთ თარიღი, მაგ. 15.03.2027.",
     m1: "1 თვე", m3: "3 თვე", m6: "6 თვე", m12: "12 თვე", m0: "არ ვიცი",
-    rented_ok: (d) => `ჩავინიშნე: თავისუფალია ${d}-დან. განცხადება საიტიდან დამალულია. ამ თარიღამდე 7 დღით ადრე შეგახსენებთ და შემოგთავაზებთ დაბრუნებას.`,
+    rented_ok: (d) => `ჩავინიშნე: თავისუფალია ${d}-დან. განცხადება საიტიდან დამალულია. ამ თარიღამდე 14 დღით ადრე შეგახსენებთ და შემოგთავაზებთ დაბრუნებას.`,
     rented_nodate: `განცხადება საიტიდან დამალულია. დაბრუნება შეგიძლიათ კაბინეტში: ${SITE}/ka/my/objects`,
     off_ok: `განცხადება მოხსნილია, წაშლილი არ არის. დაბრუნება შეგიძლიათ კაბინეტში: ${SITE}/ka/my/objects`,
     sold_ok: "გილოცავთ! განცხადება მოხსნილია.",
@@ -152,6 +155,83 @@ export function parseDate(text, today = todayGe()) {
   if (y) return y >= ty && y <= ty + 10 ? mk(y) : null;
   const a = mk(ty);
   return a && a >= today ? a : mk(ty + 1); // без года: ближайшая будущая дата
+}
+
+const addDaysIso = (iso, n) => isoDay(new Date(Date.parse(iso + "T00:00:00Z") + n * DAY));
+
+// ───────── Календарь Baylux: освобождение квартиры (T-20261129-09) ─────────
+// Событие «Освобождается: адрес · собственник» на дату available_from и задача сотрудникам за REMIND_DAYS дней.
+// Метка в note: «listing:<id>:free» / «listing:<id>:remind», по ней событие находится и переносится при смене даты.
+// Ошибки календаря (нет таблицы sql/041 и т. п.) боту не мешают: возвращаем код, собственнику отвечаем как обычно.
+const calTag = (id, what) => `listing:${id}:${what}`;
+async function calRows(db, id) {
+  const { data, error } = await db.from("calendar_events").select("id,note,kind,start_at,title,done").eq("created_by", CAL_BY).is("deleted_at", null).like("note", `listing:${id}:%`).limit(10);
+  return error ? null : (data || []);
+}
+/** row: объявление (id, building_name, owner_name?, tg_user_id, is_test); iso: дата «свободна с»; who: имя собственника из Telegram. */
+export async function syncFreeingCalendar(deps, row, iso, who, createOnly = false) {
+  try {
+    const { db } = deps;
+    if (!row || !row.id || !/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "skip";
+    const now = deps.now ? deps.now() : new Date();
+    const today = todayGe(now);
+    const addr = String(row.building_name || "").replace(/^\[ТЕСТ\]\s*/, "").trim() || "адрес не указан";
+    const owner = String(who || row.owner_name || "").trim() || `Telegram ${row.tg_user_id || ""}`.trim();
+    const pre = row.is_test ? "[ТЕСТ] " : "";
+    const remindDay = addDaysIso(iso, -REMIND_DAYS) > today ? addDaysIso(iso, -REMIND_DAYS) : today;
+    const day = (d) => ({ start_at: `${d}T00:00:00+04:00`, end_at: `${addDaysIso(d, 1)}T00:00:00+04:00`, all_day: true });
+    const link = `${SITE}/ru/admin/listings`;
+    const want = [
+      { what: "free", kind: "event", title: `${pre}Освобождается: ${addr} · ${owner}`.slice(0, 200), ...day(iso), remind_min: null,
+        note: `${calTag(row.id, "free")}\nПоставил бот: собственник ответил «сдана до ${fmtDate(iso)}». Объявление скрыто с сайта, за ${REMIND_DAYS} дней бот сам спросит собственника, вернуть ли его.\n${link}` },
+      { what: "remind", kind: "task", title: `${pre}Скоро освобождается: связаться с собственником · ${addr} · ${owner} (свободна с ${fmtDate(iso)})`.slice(0, 200), ...day(remindDay), remind_min: 0,
+        note: `${calTag(row.id, "remind")}\nБот в этот день пишет собственнику «освобождается ${fmtDate(iso)}, вернуть объявление на сайт?». Проверить, что ответил; объект снова на сайт за 1–2 недели до освобождения.\n${link}` },
+    ];
+    const have = await calRows(db, row.id);
+    if (have === null) return "error";
+    const nowIso = now.toISOString();
+    let made = 0, moved = 0;
+    for (const w of want) {
+      const { what, ...fields } = w;
+      const old = have.find((r) => String(r.note || "").startsWith(calTag(row.id, what)));
+      if (old) {
+        if (createOnly) continue; // ежедневный обход только досоздаёт недостающее, имя и дату не переписывает
+        if (String(old.title || "") === fields.title && new Date(old.start_at).getTime() === new Date(fields.start_at).getTime()) continue;
+        const r = await db.from("calendar_events").update({ ...fields, done: false, updated_at: nowIso }).eq("id", old.id);
+        if (r?.error) return "error";
+        moved++;
+      } else {
+        const r = await db.from("calendar_events").insert({ ...fields, location: addr, assignee: "agent", created_by: CAL_BY, updated_at: nowIso });
+        if (r?.error) return "error";
+        made++;
+      }
+    }
+    return made ? "created" : moved ? "updated" : "same";
+  } catch { return "error"; }
+}
+/** Срок аренды стал неизвестен («ещё сдана», «не знаю») → события бота по этому объявлению скрываются (пометка deleted_at, строки остаются). */
+export async function clearFreeingCalendar(deps, id) {
+  try {
+    const have = await calRows(deps.db, id);
+    if (!have || !have.length) return 0;
+    const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
+    for (const r of have) await deps.db.from("calendar_events").update({ deleted_at: nowIso, updated_at: nowIso }).eq("id", r.id);
+    return have.length;
+  } catch { return 0; }
+}
+/** Объявление вернули на сайт → задача-напоминание выполнена (событие «Освобождается» остаётся в календаре). */
+async function doneFreeingTask(deps, id) {
+  try {
+    const have = await calRows(deps.db, id);
+    const t = (have || []).find((r) => r.kind === "task" && !r.done);
+    if (t) await deps.db.from("calendar_events").update({ done: true, updated_at: (deps.now ? deps.now() : new Date()).toISOString() }).eq("id", t.id);
+  } catch { /* календарь не критичен */ }
+}
+const tgName = (from) => [from?.first_name, from?.last_name].filter(Boolean).join(" ").trim() + (from?.username ? ` @${from.username}` : "");
+async function rowForCalendar(db, id) {
+  let r = await db.from("listings").select("id,building_name,owner_name,tg_user_id,is_test").eq("id", id).maybeSingle();
+  if (r?.error) r = await db.from("listings").select("id,building_name,tg_user_id").eq("id", id).maybeSingle();
+  return r?.data || null;
 }
 
 export function listingTitle(row) {
@@ -237,6 +317,7 @@ export async function handleOwnerMessage(deps, msg) {
   const { data: row } = await db.from("listings").select("id,tg_user_id,lang").eq("id", data.listing_id).maybeSingle();
   if (!row || Number(row.tg_user_id) !== Number(uid)) { await restoreDraft(deps, uid, data); await tg("sendMessage", { chat_id: chat, text: t.not_yours }); return true; }
   await db.from("listings").update({ available_from: iso, avail_reminded_at: null }).eq("id", row.id);
+  await syncFreeingCalendar(deps, await rowForCalendar(db, row.id), iso, tgName(msg.from));
   await restoreDraft(deps, uid, data);
   await tg("sendMessage", { chat_id: chat, text: L(row.lang || data.lang).rented_ok(fmtDate(iso)) });
   return true;
@@ -281,6 +362,7 @@ export async function handleOwnerCallback(deps, cb) {
     await say(t.yes_ok);
   } else if (act === "ar") {
     await unpublish(deps, row, "rented", { available_from: null, avail_reminded_at: null });
+    await clearFreeingCalendar(deps, id);
     const cur = await deps.getDraft(uid);
     const prev = cur && cur.step && cur.step !== "verify_phone" && cur.step !== "actual_date" ? { step: cur.step, data: cur.data || {} } : (cur?.data?.prev || null);
     await deps.saveDraft(uid, "actual_date", { listing_id: id, lang: row.lang || "ru", prev });
@@ -293,6 +375,7 @@ export async function handleOwnerCallback(deps, cb) {
     if ([1, 3, 6, 12].includes(n)) {
       const iso = addMonthsIso(todayGe(now), n);
       await db.from("listings").update({ available_from: iso, avail_reminded_at: null }).eq("id", id);
+      await syncFreeingCalendar(deps, (await rowForCalendar(db, id)) || row, iso, tgName(cb.from));
       await say(t.rented_ok(fmtDate(iso)));
     } else await say(t.rented_nodate);
   } else if (act === "as") {
@@ -311,6 +394,7 @@ export async function handleOwnerCallback(deps, cb) {
     let status = "pending";
     if (!row.is_test) { try { status = deps.reapprove ? await deps.reapprove(id) : "approved"; } catch { status = "pending"; } }
     await db.from("listings").update({ status, actual_answer: "yes", actual_answered_at: nowIso, bumped_at: nowIso, archive_notified: false }).eq("id", id);
+    await doneFreeingTask(deps, id);
     if (status === "approved" && deps.onPublish) { try { await deps.onPublish(id); } catch { /* перевод и канал не критичны */ } }
     await say(status === "approved" ? t.back_ok : t.back_wait);
   }
@@ -356,6 +440,7 @@ export async function runActualCheck(deps, opts = {}) {
       if (now.getTime() - base >= ASK_EVERY_DAYS * DAY) step = "ask";
     } else if (row.actual_answer === "rented" && row.available_from && !row.avail_reminded_at) {
       const until = String(row.available_from).slice(0, 10);
+      if (until >= today) { const c = await syncFreeingCalendar(deps, row, until, "", true); if (c === "created") out.calendar = (out.calendar || 0) + 1; }
       const edge = isoDay(new Date(new Date(today + "T00:00:00Z").getTime() + REMIND_DAYS * DAY));
       if (until <= edge) step = "remind";
     }
