@@ -20,7 +20,9 @@
 //   - курсор над домом: не чаще раза в 120 мс, не во время движения, запрос только по слоям зданий;
 //   - наклон не больше 60°, объёмные дома с масштаба 16, подписи без анимации;
 //   - потеря графического контекста: карта пересоздаётся сама, без перезагрузки страницы;
-//   - библиотека карты и точки грузятся одновременно и заранее (за полтора экрана до блока), карта показывается, не дожидаясь точек.
+//   - библиотека карты и точки грузятся одновременно и заранее (за полтора экрана до блока), карта показывается, не дожидаясь точек;
+//   - п. 7: слабое устройство определяется само (isWeakDevice) → лёгкий режим: объёмные дома только по кнопке «3D» (с подсказкой),
+//     упрощённый вид, меньше меток. Если в 3D первые 3 секунды движения идут медленнее 25 кадров/с, 3D один раз выключается само.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -28,7 +30,7 @@ import { MAPBOX_TOKEN } from "@/config";
 import { useLang } from "@/components/LangContext";
 import { withLang } from "@/lib/i18nPath";
 import { typeLabel, cityLabel, translitAddress } from "@/lib/dict";
-import { addBuildingLayers, buildingAtPixel, buildingNear, hasBuildingAt, highlightBuilding, inBuilding, Tilt3D, BLD_ZOOM } from "@/lib/geo/mapBuildings";
+import { addBuildingLayers, buildingAtPixel, buildingNear, hasBuildingAt, highlightBuilding, inBuilding, isWeakDevice, simplifyStyle, Tilt3D, BLD_ZOOM } from "@/lib/geo/mapBuildings";
 import "./map-geo.css";
 
 const DEALS = ["all", "rent", "sale", "daily"];
@@ -42,6 +44,8 @@ const CLUSTER_MAX = 15;   // с масштаба 16 кластеров нет: �
 const SNAP_ZOOM = 15.5;   // с этого масштаба ищем дом для точек без привязки
 const MAX_PITCH = 60;     // сильнее не наклоняем: у горизонта карта грузит и рисует в разы больше домов
 const MAX_PINS = 140;     // меток домов на экране одновременно (ближайшие к центру)
+const MAX_PINS_LIGHT = 60; // то же в лёгком режиме
+const FPS_MIN = 25;       // ниже этого в 3D → лёгкий режим
 const SYNC_MS = 200;      // метки пересчитываются не чаще
 const SNAP_SLICE_MS = 14; // порция поиска домов за один проход
 const usdOf = (p, rate) => (p.priceNum ? (p.gel ? p.priceNum / rate : p.priceNum) : 0);
@@ -78,6 +82,7 @@ export default function HomeMap({ variant = "home" }) {
   const [snapV, setSnapV] = useState(0);  // растёт, когда на карте нашлись дома для точек без привязки
   const [want, setWant] = useState(false); // блок подошёл к экрану: пора создавать карту
   const [gen, setGen] = useState(0);       // растёт, когда карту надо пересоздать (потерян графический контекст)
+  const [note, setNote] = useState("");    // короткая подсказка поверх карты (3D на слабом устройстве)
 
   const boxRef = useRef(null);
   const elRef = useRef(null);
@@ -96,8 +101,16 @@ export default function HomeMap({ variant = "home" }) {
   const lostT = useRef(0);              // таймер ожидания восстановления графического контекста
   const lostN = useRef(0);              // сколько раз карту уже пересоздавали
   const camRef = useRef(null);          // вид карты перед пересозданием
+  const lightRef = useRef(false);       // лёгкий режим (слабое устройство)
+  const noteT = useRef(0);
   const tRef = useRef(t); tRef.current = t;
   const langRef = useRef(lang); langRef.current = lang;
+
+  function say(text) {
+    setNote(text);
+    clearTimeout(noteT.current);
+    noteT.current = setTimeout(() => setNote(""), 6000);
+  }
 
   function loadLib() {
     if (!libRef.current) libRef.current = import("mapbox-gl").then((m) => m.default).catch((e) => { libRef.current = null; throw e; });
@@ -250,9 +263,10 @@ export default function HomeMap({ variant = "home" }) {
     }
     let list = Array.from(picked.entries());
     const pins = list.filter((x) => x[1].d >= 0);
-    if (pins.length > MAX_PINS) {
+    const cap = lightRef.current ? MAX_PINS_LIGHT : MAX_PINS;
+    if (pins.length > cap) {
       pins.sort((x, y) => x[1].d - y[1].d);
-      list = list.filter((x) => x[1].d < 0).concat(pins.slice(0, MAX_PINS));
+      list = list.filter((x) => x[1].d < 0).concat(pins.slice(0, cap));
     }
     const seen = new Set();
     for (const [key, { f }] of list) {
@@ -393,7 +407,41 @@ export default function HomeMap({ variant = "home" }) {
       cv.addEventListener("webglcontextlost", () => { clearTimeout(lostT.current); lostT.current = setTimeout(() => { if (mapRef.current === map) recreate(); }, 2500); });
       cv.addEventListener("webglcontextrestored", () => { clearTimeout(lostT.current); lostT.current = 0; });
       map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-left");
-      map.addControl(new Tilt3D(tRef.current("hm_3d")), "top-left");
+      // Лёгкий режим: объём включается только кнопкой «3D» (наклон жестом оставляет дома плоскими).
+      lightRef.current = isWeakDevice();
+      const allow = { v: !lightRef.current };
+      const fps = { last: 0, sum: 0, n: 0, done: false, autoOff: false };
+      const tilt = new Tilt3D(tRef.current(lightRef.current ? "hm_3d_slow" : "hm_3d"), {
+        onToggle: (on) => {
+          if (!on) return;
+          allow.v = true;
+          if (map.__bxSync3d) map.__bxSync3d();
+          if (lightRef.current) say(tRef.current("hm_3d_slow"));
+        },
+      });
+      map.addControl(tilt, "top-left");
+      // Первые 3 секунды движения в 3D считаем кадры. Медленнее FPS_MIN → один раз выключаем объём сами и включаем лёгкий режим.
+      map.on("render", () => {
+        if (fps.done || fps.autoOff) return;
+        if (map.getPitch() <= 20 || !map.isMoving() || document.hidden) { fps.last = 0; return; }
+        const now = performance.now();
+        if (fps.last) { const d = now - fps.last; if (d < 10000) { fps.sum += d; fps.n++; } }
+        fps.last = now;
+        if (fps.sum < 3000) return;
+        fps.done = true;
+        if (fps.n / (fps.sum / 1000) >= FPS_MIN) return;
+        fps.autoOff = true;
+        lightRef.current = true;
+        try { sessionStorage.setItem("bx_map_light", "1"); } catch { /* хранилище закрыто */ }
+        allow.v = false;
+        simplifyStyle(map);
+        tilt.set(false);
+        tilt.setLabel(tRef.current("hm_3d_slow"));
+        map.easeTo({ pitch: 0, duration: 400 });
+        say(tRef.current("hm_3d_off"));
+        syncSoon();
+      });
+      map.on("pitch", () => { if (map.getPitch() <= 5 && !fps.autoOff) { fps.last = 0; fps.sum = 0; fps.n = 0; fps.done = false; } });
       map.addControl(new mapboxgl.FullscreenControl(), "top-right");
       const ready = () => {
         if (map.getSource(SRC)) return;
@@ -405,7 +453,8 @@ export default function HomeMap({ variant = "home" }) {
           // Невидимый слой: без слоя Mapbox не считает источник нужным и не строит кластеры.
           map.addLayer({ id: "hm-l", type: "circle", source: SRC, paint: { "circle-radius": 1, "circle-opacity": 0 } });
         } catch { return; }
-        addBuildingLayers(map);
+        addBuildingLayers(map, { allow3d: () => allow.v });
+        if (lightRef.current) simplifyStyle(map);
         try { map.setLanguage(langRef.current); } catch { /* подписи по умолчанию */ }
         setMapOk(true);
       };
@@ -434,7 +483,7 @@ export default function HomeMap({ variant = "home" }) {
   }, [want, gen]);
 
   useEffect(() => () => {
-    clearTimeout(syncT.current); clearTimeout(snapT.current); clearTimeout(lostT.current);
+    clearTimeout(syncT.current); clearTimeout(snapT.current); clearTimeout(lostT.current); clearTimeout(noteT.current);
     clearMarkers();
     if (mapRef.current) { try { mapRef.current.remove(); } catch { /* карта уже снята */ } mapRef.current = null; }
   }, []);
@@ -499,6 +548,7 @@ export default function HomeMap({ variant = "home" }) {
               : <span>{t("hm_loading")}</span>}
           </div>
         )}
+        {note && <div className="hm-note" role="status">{note}</div>}
         {card && (
           <div className="map-card hm-card" role="dialog" aria-label={cardTitle}>
             <div className="mc-head">

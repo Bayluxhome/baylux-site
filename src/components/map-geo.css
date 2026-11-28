@@ -18,3 +18,4 @@
   .hm-screen .hm-legend{display:none}
 }
 .hm.hm-screen{padding-top:0}
+.hm-note{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:5;max-width:calc(100% - 120px);padding:8px 14px;border-radius:999px;background:#01274B;color:#fff;font:600 13px Inter,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.28);text-align:center;pointer-events:none}

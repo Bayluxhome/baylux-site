@@ -14,7 +14,8 @@ const fid = (f) => (f.id != null ? "i" + f.id : "");
 
 // Слои: 3D-дома и подсветка выбранного дома. Пока карта без наклона, объёмные слои выключены
 // (иначе высокие дома «заваливаются» от центра экрана), подсветка плоская; при наклоне включается объём. Ставим под подписи, чтобы номера домов читались.
-export function addBuildingLayers(map) {
+// opts.allow3d() → false: объёмные дома не включаются даже при наклоне (лёгкий режим для слабых устройств, T-20261129-05 п. 7).
+export function addBuildingLayers(map, opts = {}) {
   if (!map || map.getSource(SEL)) return;
   let before;
   try { before = (map.getStyle().layers || []).find((l) => l.type === "symbol" && l.layout && l.layout["text-field"])?.id; } catch { before = undefined; }
@@ -37,14 +38,50 @@ export function addBuildingLayers(map) {
   } catch { /* подсветка не критична */ }
   let tilted = false;
   const sync = () => {
-    const on = map.getPitch() > 5;
+    const on = map.getPitch() > 5 && (!opts.allow3d || !!opts.allow3d());
     if (on === tilted) return;
     tilted = on;
     const vis = (id, v) => { try { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v ? "visible" : "none"); } catch { /* слой снят */ } };
     vis("bx-3d", on); vis(SEL + "-3d", on); vis(SEL + "-fill", !on);
   };
   map.on("pitch", sync);
+  map.__bxSync3d = sync; // позвать, когда изменилось разрешение на объём
   sync();
+}
+
+// Упрощённый вид для слабых устройств: без значков заведений, остановок, рельефа и мелких подписей.
+// Улицы, номера домов и сами дома остаются.
+export function simplifyStyle(map) {
+  try {
+    for (const l of map.getStyle().layers || []) {
+      if (/^(poi-label|transit-label|natural-point-label|natural-line-label|water-point-label|waterway-label|hillshade|land-structure|pitch-outline|golf-hole|building-entrance|block-number-label)/.test(l.id)) {
+        map.setLayoutProperty(l.id, "visibility", "none");
+      }
+    }
+  } catch { /* стиль без этих слоёв */ }
+}
+
+// Слабое устройство? Без аппаратного ускорения графики, мало памяти или ядер, телефон. Настроек от посетителя не требуется.
+export function isWeakDevice() {
+  if (typeof window === "undefined") return false;
+  try { if (sessionStorage.getItem("bx_map_light") === "1") return true; } catch { /* хранилище закрыто */ }
+  const nav = window.navigator || {};
+  if (nav.deviceMemory && nav.deviceMemory <= 4) return true;
+  if (nav.hardwareConcurrency && nav.hardwareConcurrency <= 4) return true;
+  if (/Mobi|Android|iPhone|iPad|iPod/i.test(nav.userAgent || "")) return true;
+  try { if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) < 820) return true; } catch { /* нет matchMedia */ }
+  try {
+    const c = document.createElement("canvas");
+    const o = { failIfMajorPerformanceCaveat: true };
+    const gl = c.getContext("webgl2", o) || c.getContext("webgl", o);
+    if (!gl) return true;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const r = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "") : "";
+    const lose = gl.getExtension("WEBGL_lose_context");
+    if (lose) lose.loseContext(); // пробный контекст сразу освобождаем
+    if (/swiftshader|llvmpipe|software|basic render/i.test(r)) return true;
+  } catch { /* проверить не удалось: считаем обычным */ }
+  return false;
 }
 
 // Плоские слои зданий стиля (без объёмного). Запрос только по ним в разы дешевле запроса по всем слоям карты,
@@ -143,8 +180,11 @@ export function inBuilding(b, lngLat, pad = 3) {
 }
 
 // Кнопка «3D» на карте: наклон 55° и обратно.
+// opts.onToggle(on) зовётся перед наклоном; set(on) меняет вид кнопки без наклона; setLabel(text) меняет подсказку.
 export class Tilt3D {
-  constructor(label) { this.label = label || "3D"; }
+  constructor(label, opts = {}) { this.label = label || "3D"; this.opts = opts; }
+  set(on) { if (this.btn) { this.btn.setAttribute("aria-pressed", on ? "true" : "false"); this.btn.classList.toggle("on", !!on); } }
+  setLabel(text) { this.label = text; if (this.btn) { this.btn.setAttribute("aria-label", text); this.btn.title = text; } }
   onAdd(map) {
     this.map = map;
     const box = document.createElement("div");
@@ -154,11 +194,13 @@ export class Tilt3D {
     btn.setAttribute("aria-label", this.label); btn.setAttribute("aria-pressed", "false"); btn.title = this.label;
     btn.addEventListener("click", () => {
       const on = map.getPitch() < 20;
+      if (this.opts.onToggle) { try { this.opts.onToggle(on); } catch { /* наклон важнее */ } }
       map.easeTo({ pitch: on ? 55 : 0, zoom: on ? Math.max(map.getZoom(), 16) : map.getZoom(), duration: 600 });
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.classList.toggle("on", on);
     });
     box.appendChild(btn);
+    this.btn = btn;
     this.box = box;
     return box;
   }
