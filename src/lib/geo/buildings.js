@@ -159,10 +159,11 @@ export function snapPoint(pt, buildings, opts = {}) {
 
 // ---------- OpenStreetMap / Overpass ----------
 
+// Публичные серверы Overpass бывают перегружены (29.11.2026: 504 и зависания), поэтому основной путь привязки —
+// тайлы карты (lib/geo/tileBuildings.js), а это запасной.
 export const OVERPASS_URLS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
 ];
 
 // Запрос: все здания в радиусе от каждой точки. points: [[lng, lat], …] (до ~60 за запрос).

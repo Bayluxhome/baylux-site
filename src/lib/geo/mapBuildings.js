@@ -47,7 +47,8 @@ function assemble(map, hit) {
   const center = centerOf(polys);
   const pr = hit.properties || {};
   return {
-    key: id || (center ? "c" + center[0].toFixed(5) + "," + center[1].toFixed(5) : ""),
+    // "m" + id объекта тайла: тот же ключ даёт серверная привязка (lib/geo/tileBuildings.js)
+    key: hit.id != null ? "m" + hit.id : (center ? "c" + center[0].toFixed(5) + "," + center[1].toFixed(5) : ""),
     polys, center, height: Number(pr.height) || 0, minHeight: Number(pr.min_height) || 0,
   };
 }

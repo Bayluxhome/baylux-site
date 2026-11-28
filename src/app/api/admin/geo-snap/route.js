@@ -3,13 +3,16 @@
 // GET …&apply=1                            → то же и запись в listing_geo (sql/046). Таблица listings не меняется.
 // Параметры: tier (минимальный уровень: 2 = агенты вручную, 3 = собственники, 4 = наши; по умолчанию 2; парсинг = 1 не берём),
 //   force=1 (пересчитать уже привязанные), ids=a,b (только эти объявления), show=rough (список не привязанных из базы).
-// Здания: OpenStreetMap через Overpass (бесплатно). ЖК: если у объявления указан ЖК из раздела «Новостройки» с точкой, берём точку ЖК.
+// Здания: векторные тайлы самой карты (Mapbox, данные OpenStreetMap), те же контуры, что на сайте; ?src=osm = запасной путь через Overpass.
+// ЖК: если у объявления указан ЖК из раздела «Новостройки» с точкой, берём точку ЖК.
 import { cookies } from "next/headers";
 import { verifySession, isSuperAdmin } from "@/lib/session";
 import { supa, fetchAll } from "@/lib/supabase";
 import { getAllUnits } from "@/data/source";
 import { getPublishedComplexes } from "@/lib/complexes";
 import { fetchBuildings, snapItems } from "@/lib/geo/buildings";
+import { buildingsForPoints } from "@/lib/geo/tileBuildings";
+import { MAPBOX_TOKEN } from "@/config";
 import { isValidCoord } from "@/lib/geo";
 
 export const runtime = "nodejs";
@@ -27,9 +30,9 @@ export async function GET(req) {
   const apply = sp.get("apply") === "1";
   const force = sp.get("force") === "1";
   const minTier = Math.max(1, Math.min(4, parseInt(sp.get("tier"), 10) || 2));
-  const limit = Math.max(1, Math.min(40, parseInt(sp.get("limit"), 10) || 25));
+  const limit = Math.max(1, Math.min(120, parseInt(sp.get("limit"), 10) || 60));
   const offset = Math.max(0, parseInt(sp.get("offset"), 10) || 0);
-  const ids = (sp.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 40);
+  const ids = (sp.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 120);
 
   // Есть ли таблица (sql/046) и что в ней уже лежит.
   const probe = await supa.from("listing_geo").select("listing_id").limit(1);
@@ -75,8 +78,9 @@ export async function GET(req) {
   const seenPt = new Set();
   for (const c of batch) { const k = c.lat.toFixed(5) + "," + c.lng.toFixed(5); if (!seenPt.has(k)) { seenPt.add(k); pts.push([c.lng, c.lat]); } }
   const t0 = Date.now();
-  const got = await fetchBuildings(pts, { timeoutMs: 22000 });
-  if (!got.ok) return Response.json({ ok: false, error: "overpass", detail: got.error, pending: cand.length }, { status: 502 });
+  const osm = sp.get("src") === "osm";
+  const got = osm ? await fetchBuildings(pts, { timeoutMs: 15000 }) : await buildingsForPoints(pts, { token: MAPBOX_TOKEN });
+  if (!got.ok) return Response.json({ ok: false, error: osm ? "overpass" : "tiles", detail: got.error, pending: cand.length }, { status: 502 });
 
   const snapped = snapItems(batch, got.buildings);
   const results = snapped.map((s, i) => {
@@ -103,7 +107,7 @@ export async function GET(req) {
   }
   return Response.json({
     ok: !writeError, hasTable, apply, written, writeError: writeError || undefined,
-    pending: cand.length - (apply && !writeError && !force ? batch.length : 0), batch: batch.length, buildings: got.buildings.length, ms: Date.now() - t0, via: got.via,
+    pending: cand.length - (apply && !writeError && !force ? batch.length : 0), batch: batch.length, buildings: got.buildings.length, ms: Date.now() - t0, via: got.via || "tiles:" + got.tiles,
     stat: { house: results.filter((r) => r.by === "house").length, inside: results.filter((r) => r.by === "inside").length, near: results.filter((r) => r.by === "near").length, complex: results.filter((r) => r.by === "complex").length, rough: results.filter((r) => r.rough).length },
     results,
   }, { headers: { "Cache-Control": "no-store" } });

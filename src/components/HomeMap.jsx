@@ -74,7 +74,6 @@ export default function HomeMap({ variant = "home" }) {
   const fitRef = useRef(false);
   const rtRef = useRef(new Map());      // id объявления → { key, lng, lat }: дом, найденный на карте в этом сеансе
   const triedRef = useRef(new Set());   // ключи домов, для которых здание уже искали
-  const aliasRef = useRef(new Map());   // здание карты → ключ дома из базы (чтобы на одном доме была одна метка)
   const tRef = useRef(t); tRef.current = t;
   const langRef = useRef(lang); langRef.current = lang;
 
@@ -127,7 +126,7 @@ export default function HomeMap({ variant = "home" }) {
     });
   }, [pts, deal, max, pick, rate]);
 
-  // Объявления → дома. Ключ дома: здание из базы (b:), здание, найденное на карте (m:), иначе сама точка (c:, ~10 м).
+  // Объявления → дома. Ключ дома: здание (b: — из базы или найденное на карте в этом сеансе), иначе сама точка (c:, ~10 м).
   const houses = useMemo(() => {
     const m = new Map();
     for (const p of shown) {
@@ -271,24 +270,19 @@ export default function HomeMap({ variant = "home" }) {
     const map = mapRef.current;
     if (!map || map.getZoom() < SNAP_ZOOM || map.isMoving()) return;
     const bounds = map.getBounds();
-    const vis = housesRef.current.filter((h) => !triedRef.current.has(h.key) && h.key[0] !== "m" && bounds.contains([h.lng, h.lat]));
+    const vis = housesRef.current.filter((h) => !triedRef.current.has(h.key) && h.key[0] === "c" && bounds.contains([h.lng, h.lat]));
     if (!vis.length) return;
     let changed = false, budget = 80;
-    // сначала дома из базы: запоминаем, какому зданию карты они соответствуют
+    const byKey = new Map(housesRef.current.map((h) => [h.key, h]));
     for (const h of vis) {
-      if (h.key[0] !== "b") continue;
-      triedRef.current.add(h.key);
-      const b = buildingNear(map, [h.lng, h.lat], 15);
-      if (b && b.key) aliasRef.current.set(b.key, { key: h.key, lng: h.lng, lat: h.lat });
-    }
-    for (const h of vis) {
-      if (h.key[0] !== "c") continue;
+      if (h.key[0] !== "c") { triedRef.current.add(h.key); continue; }
       if (budget-- <= 0) break;
       triedRef.current.add(h.key);
       const b = buildingNear(map, [h.lng, h.lat]);
       if (!b || !b.key || !b.center) continue;
-      const al = aliasRef.current.get(b.key);
-      const rt = al || { key: "m:" + b.key, lng: b.center[0], lat: b.center[1] };
+      // ключ здания тот же, что у привязки из базы: объявления одного дома сходятся в одну метку
+      const have = byKey.get("b:" + b.key);
+      const rt = { key: "b:" + b.key, lng: have ? have.lng : b.center[0], lat: have ? have.lat : b.center[1] };
       for (const p of h.items) rtRef.current.set(p.id, rt);
       changed = true;
     }
