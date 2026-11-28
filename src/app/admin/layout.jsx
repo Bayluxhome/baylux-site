@@ -12,6 +12,7 @@ export default async function AdminLayout({ children }) {
     super: isSuperAdmin(session),
     moderate: can(session, "moderate"),
     leads: can(session, "leads"),
+    crm: can(session, "crm"),
     news: can(session, "news"),
     complexes: can(session, "complexes"),
     realtors: can(session, "realtors"),

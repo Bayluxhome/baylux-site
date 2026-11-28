@@ -1,6 +1,6 @@
 "use client";
 // Меню админки (T-20261128-02, решение Дмитрия 28.11): строки, как на портале ZOND, в стиле Baylux.
-//   РАБОТА   — Мой день, Заявки, CRM (Объекты, Клиенты; Собственники и Показы появятся с CRM), Подборки, Новости
+//   РАБОТА   — Мой день, Заявки, CRM (Собственники, Объекты, Клиенты, Показы — право «CRM»), Подборки, Новости
 //   АДМИНКА  — Сотрудники и роли, Люди, Аналитика, Журнал Tati, Сервис
 //   ОБУЧЕНИЕ — не показываем, пока раздел пуст (кнопок-пустышек быть не должно).
 // Какие пункты видит сотрудник, решает сервер (admin/layout.jsx → flags). Скрытие пункта — не защита:
@@ -14,15 +14,17 @@ export default function AdminMenu({ flags = {}, leadsNew = 0 }) {
   const { t } = useLang();
   const path = stripLang(usePathname() || "");
   const is = (p) => path === p || path.startsWith(p + "/");
-  const objectsOn = path === "/admin" || is("/admin/complexes");
+  const objectsOn = path === "/admin" || is("/admin/complexes") || is("/admin/crm/objects");
   const peopleOn = is("/admin/users") || is("/admin/realtors");
 
   const work = [
     { href: "/my", label: t("adm_my_day"), show: true, on: false },
     { href: "/admin/leads", label: t("adm_leads"), show: flags.leads, on: is("/admin/leads"), badge: leadsNew },
     { group: t("adm_crm"), show: true },
-    { href: flags.moderate ? "/admin" : "/admin/complexes", label: t("adm_objects"), show: flags.moderate || flags.complexes, on: objectsOn, sub: true },
+    { href: "/admin/crm/owners", label: t("adm_owners"), show: flags.crm, on: is("/admin/crm/owners"), sub: true },
+    { href: flags.moderate ? "/admin" : flags.complexes ? "/admin/complexes" : "/admin/crm/objects", label: t("adm_objects"), show: flags.moderate || flags.complexes || flags.crm, on: objectsOn, sub: true },
     { href: "/my/clients", label: t("adm_clients"), show: true, on: false, sub: true },
+    { href: "/admin/crm/showings", label: t("adm_showings"), show: flags.crm, on: is("/admin/crm/showings"), sub: true },
     { href: "/my/collections", label: t("adm_collections"), show: true, on: false },
     { href: "/admin/news", label: t("adm_news"), show: flags.news, on: is("/admin/news") },
   ].filter((x) => x.show);
@@ -40,6 +42,7 @@ export default function AdminMenu({ flags = {}, leadsNew = 0 }) {
   if (objectsOn) tabs = [
     { href: "/admin", label: t("adm_tab_listings"), show: flags.moderate, on: path === "/admin" },
     { href: "/admin/complexes", label: t("adm_tab_complexes"), show: flags.complexes, on: is("/admin/complexes") },
+    { href: "/admin/crm/objects", label: t("adm_tab_crm_objects"), show: flags.crm, on: is("/admin/crm/objects") },
   ];
   else if (peopleOn) tabs = [
     { href: "/admin/users", label: t("adm_tab_users"), show: flags.users, on: is("/admin/users") },

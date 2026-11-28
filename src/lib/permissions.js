@@ -4,6 +4,7 @@ export const PERMISSIONS = [
   { key: "moderate", label: "Модерация объявлений" },
   { key: "managed", label: "Объекты в управлении" },
   { key: "leads", label: "Заявки клиентов (все обращения с сайта)" },
+  { key: "crm", label: "CRM (собственники, объекты собственников, показы)" },
   { key: "news", label: "Новости" },
   { key: "complexes", label: "Новостройки (ЖК и планировки)" },
   { key: "realtors", label: "Риелторы" },
