@@ -16,7 +16,7 @@ function unitPt(u) {
   return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : null;
 }
 const NEAR_RADII = [800, 1500, 2500]; // шаги расширения радиуса, м
-const tierOf = (u) => u.building?.tier || 1; // 4 наши, 3 собственники, 2 партнёры, 1 парсинг (data/source.js)
+const tierOf = (u) => u.tier || u.building?.tier || 1; // 4 наши, 3 собственники, 2 партнёры, 1 парсинг (data/source.js)
 // «≈700 м» / «≈1,4 км»
 function distLabel(m, lang) {
   if (m < 950) return "≈" + Math.max(50, Math.round(m / 50) * 50) + (lang === "en" ? " m" : lang === "ka" ? " მ" : " м");

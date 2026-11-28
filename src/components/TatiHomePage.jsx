@@ -6,7 +6,7 @@ import TatiHome from "@/components/TatiHome";
 import HeroSearch from "@/components/HeroSearch";
 import FreshListings from "@/components/FreshListings";
 import HomeMap from "@/components/HomeMap";
-import { getAllUnits } from "@/data/source";
+import { getAllUnits, getOwnUnits } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
@@ -25,14 +25,16 @@ const slimBuilding = (b) => ({
 
 export default async function TatiHomePage({ lab = false }) {
   const allUnits = await getAllUnits();
-  const fresh = [...allUnits].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 24)
+  // «Свежие объекты» и счётчик: только наши, собственников и агентов вручную, без парсинга (T-20261129-01).
+  const ownUnits = await getOwnUnits();
+  const fresh = [...ownUnits].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 24)
     .map((u) => ({ ...slimUnit(u), building: slimBuilding(u.building) }));
   const lang = getLang();
   const t = (k) => tr(lang, k);
 
   return (
     <div className="th">
-      <TatiHome count={allUnits.length} lab={lab} />
+      <TatiHome count={ownUnits.length} lab={lab} />
 
       <section className="wrap th-filters">
         <h2>{t("th_filters_h")}</h2>

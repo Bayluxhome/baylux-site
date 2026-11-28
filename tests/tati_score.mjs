@@ -64,13 +64,15 @@ export function strictChecks(item, r, calls) {
   const tail = reply.trim().split(/\n/).pop() || "";
   if (/https?:\/\/\S*$/.test(tail) && !/\/property\/[a-z0-9-]{6,}$|\/c\/[\w-]{6,}$|\/catalog\S*$|\/novostroyki\S*$|\/privacy$|\/add$|\/map$|\/realtors$/.test(tail) ) out.push("ответ кончается незаконченной ссылкой");
   let bad = 0;
-  for (const u of urls) { let x = u; try { x = decodeURI(u); } catch { /* как есть */ } if (/bayluxhome\.com/.test(x) && /[^\x00-\x7F]/.test(x.replace(/[.,;:!?»)]+$/, ""))) bad++; }
-  if (bad) out.push(`битых ссылок (не латиница): ${bad}`);
+  // Только ссылки на объекты: у ссылки каталога город в параметрах по-русски (city=Батуми), это не поломка.
+  for (const u of urls) { let x = u; try { x = decodeURI(u); } catch { /* как есть */ } if (/bayluxhome\.com\/(?:(?:ru|en|ka)\/)?property\//.test(x) && /[^\x00-\x7F]/.test(x.replace(/[.,;:!?»)]+$/, ""))) bad++; }
+  if (bad) out.push(`битых ссылок на объекты (не латиница): ${bad}`);
   const want = (item.expect || {}).reply_lang || item.lang;
   const plain = noUrls(reply);
   if ((want === "ka" || want === "en") && /[а-яё]{2,}/i.test(plain)) out.push(`русские слова в ответе (${want}): ${(plain.match(/[а-яё]{2,}/gi) || []).slice(0, 4).join(", ")}`);
   if (/[$₾]\s?\d[\d ]*,\s\d{3}(?!\d)|\d,\s\d\s(?:спальн|комнат|bedroom|room)/i.test(plain)) out.push("«число, число» на месте диапазона");
-  if (/тамар|tamar|თამარ/i.test(plain)) out.push("риелтор назван не Татьяной");
+  // Имя рядом со словом «риелтор»: в Батуми есть улица Царицы Тамары, само имя в адресе не ошибка.
+  if (/(риелтор\S*|realtor|რიელტორ\S*)\s+(тамар|tamar|თამარ)/i.test(plain)) out.push("риелтор назван не Татьяной");
   const sc = calls.filter((c) => c.name === SEARCH);
   const withFeat = sc.some((c) => Array.isArray(c.args.features) ? c.args.features.length : !!c.args.features);
   if (withFeat && r.candidates != null && Number(r.candidates) > 20 && Number(r.candidates) !== Number(r.total)) {

@@ -10,6 +10,7 @@ import { normDeal, normType, perFor } from "@/lib/classify";
 import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModeration";
 import { refineListing, aiFlagsText } from "@/lib/haikuListing";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
+import { parserUploadsOn } from "@/lib/tier";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,8 +96,16 @@ export async function POST(req) {
   let b;
   try { b = await req.json(); } catch { return Response.json({ ok: false }); }
 
-  const rows = Array.isArray(b.rows) ? b.rows.slice(0, 500) : [];
+  let rows = Array.isArray(b.rows) ? b.rows.slice(0, 500) : [];
   if (!rows.length) return Response.json({ ok: false, error: "empty" }, { status: 400 });
+  // Отказ от парсинга (T-20261129-01, решение Дмитрия 29.11): строки загрузчика парсера (есть source_url) больше
+  // не принимаем, включая партнёрские группы. Ответ 200 с ok, чтобы загрузчик на ноутбуке не падал и не повторял.
+  // Вернуть приём: PARSER_UPLOADS=on в Vercel. Пачки из кабинета (Excel, без source_url) идут как раньше.
+  if (!parserUploadsOn()) {
+    const before = rows.length;
+    rows = rows.filter((r) => !/^https?:\/\//i.test(String(r?.source_url || "").trim()));
+    if (!rows.length) return Response.json({ ok: true, skipped: "parser_off", count: 0, dropped: before });
+  }
 
   // Лимит для обычного пользователя: не больше 300 объявлений на модерацию за сутки.
   // Иначе любой залогинившийся мог одним запросом создать 500 объявлений и 100 сообщений

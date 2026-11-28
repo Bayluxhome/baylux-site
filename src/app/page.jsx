@@ -6,7 +6,7 @@ import FreshListings from "@/components/FreshListings";
 import RealtorsStrip from "@/components/RealtorsStrip";
 import NewsStrip from "@/components/NewsStrip";
 import TatiHomePage from "@/components/TatiHomePage";
-import { getBuildingsList, getAllUnits } from "@/data/source";
+import { getBuildingsList, getAllUnits, getOwnUnits } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
@@ -67,7 +67,9 @@ export default async function HomePage() {
   // Свежие объекты: дом без списка units — иначе к каждой карточке прицепляется весь дом.
   // 06.11: allUnits идёт в порядке домов (дом со свежим объявлением тянул за собой старые),
   // поэтому «Свежие» сортируем по дате публикации объявления.
-  const freshUnits = [...allUnits].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 60).map((u) => ({ ...slimUnit(u, 3), img: u.img, building: { ...slimBuilding(u.building), units: [] } }));
+  // «Свежие объекты» и счётчик: без парсинга (T-20261129-01).
+  const ownUnits = await getOwnUnits();
+  const freshUnits = [...ownUnits].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 60).map((u) => ({ ...slimUnit(u, 3), img: u.img, building: { ...slimBuilding(u.building), units: [] } }));
   const lang = getLang();
   const t = (k) => tr(lang, k);
 
@@ -86,7 +88,7 @@ export default async function HomePage() {
 
   return (
     <>
-      <Hero count={allUnits.length} />
+      <Hero count={ownUnits.length} />
 
       <CategoryGrid />
 

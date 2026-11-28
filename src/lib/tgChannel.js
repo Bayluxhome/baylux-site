@@ -3,6 +3,7 @@
 import { slugify } from "@/data/sheet";
 import { SITE_URL, channelForCity } from "@/config";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
+import { rowTier } from "@/lib/tier";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 export const CH_BATUMI = process.env.TELEGRAM_CHANNEL || "";
@@ -33,6 +34,9 @@ export const CHANNEL_POST_ON = String(process.env.TG_CHANNEL_POST || "off").toLo
 export async function postToChannel(row, channel) {
   if (!CHANNEL_POST_ON) return [];
   if (!channel || !TOKEN) return [];
+  // Решение Дмитрия 28.11 23:54 и 29.11: в каналы @baylux_batumi / @baylux_tbilisi идут только наши объекты
+  // и объявления собственников (tier 3–4). Парсинг, пачки и агентов в канал не постим.
+  if (rowTier(row) < 3) return [];
   const per = row.per ? " " + row.per : "";
   const bits = [`📐 ${row.area || 0} м²`];
   if (row.rooms) bits.push(`🛏 ${row.rooms} комн.`);

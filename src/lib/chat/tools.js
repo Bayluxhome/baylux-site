@@ -28,7 +28,9 @@ const DEDUP_MIN = 10;
 //  • неудача → сброс неполного снимка и ещё одна попытка; затем — последний удачный список (до 1 часа);
 //  • ничего нет → ошибка CatalogUnavailable: инструмент отдаёт error, а НЕ total 0.
 const CAT_TTL = 5 * 60e3, CAT_STALE_MAX = 60 * 60e3;
-const MIN_UNITS = 200; // на сайте ~1600 объектов; меньше 200 — это сбой загрузки, а не реальная база
+// С 29.11 Tati ищет только по «своим» объявлениям (без парсинга, T-20261129-01): их десятки, а не тысячи.
+// Полноту загрузки показывает meta.ok; порог остался страховкой от пустой базы (считаем весь каталог).
+const MIN_UNITS = 20;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let cat = { at: 0, list: null, p: null };
 class CatalogUnavailable extends Error {}
@@ -38,15 +40,15 @@ async function loadCatalog() {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) { invalidateBuildingsIfBad(); await sleep(1200); }
     try {
-      const { units, meta } = await getUnitsForSearch();
-      if (meta.ok !== false && !meta.local && units.length >= MIN_UNITS) {
+      const { units, all, meta } = await getUnitsForSearch();
+      if (meta.ok !== false && !meta.local && (all ?? units.length) >= MIN_UNITS) {
         // getUnitsForSearch уже очищена; stripPrivate ещё раз — страховка, если выдачу когда-то поменяют.
         const list = units.map(stripPrivate);
         // Снимок «stale» (последний полный, Supabase сейчас не отвечает) — проверим снова через минуту.
         cat = { at: meta.stale ? Date.now() - CAT_TTL + 60e3 : Date.now(), list, p: null, stale: !!meta.stale };
         return cat;
       }
-      why = `incomplete: ok=${meta.ok} local=${!!meta.local} units=${units.length}`;
+      why = `incomplete: ok=${meta.ok} local=${!!meta.local} units=${units.length} all=${all}`;
     } catch (e) { why = e?.message || "load error"; }
   }
   console.error("chat catalog unavailable:", why);
@@ -119,6 +121,8 @@ export async function runSearch(input, ctx) {
   }
   const rate = await getUsdGel();
   const res = searchUnits(units, input, { rate, lang: ctx.lang, nearPoint });
+  // Каталог по ссылке показывает больше (там ещё свежий парсинг), поэтому «Смотреть все N» с числом не обещаем.
+  if (res && typeof res === "object") res.catalog_exact = false;
   if (roomsNote) res.rooms_note = roomsNote;
   res.items = res.items.map((c) => ({ ...c, url: SITE_URL + c.url }));
   if (res.catalog_url) res.catalog_url = SITE_URL + res.catalog_url;

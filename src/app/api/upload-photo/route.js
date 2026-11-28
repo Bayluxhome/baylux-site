@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { verifySession } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import { storePhoto, r2Enabled } from "@/lib/photoStore";
+import { parserUploadsOn } from "@/lib/tier";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,9 @@ function sniff(b) {
 export async function POST(req) {
   const session = verifySession(cookies().get("bx_session")?.value);
   if (!session) return Response.json({ ok: false, error: "auth" }, { status: 401 });
+  // Отказ от парсинга (T-20261129-01): загрузчик парсера (скрипт на Python, библиотека requests) фото больше не грузит.
+  // Ответ 200, чтобы скрипт не падал; браузеры и бот такой User-Agent не присылают. Вернуть: PARSER_UPLOADS=on.
+  if (!parserUploadsOn() && /python-requests|python-urllib|aiohttp/i.test(req.headers.get("user-agent") || "")) return Response.json({ ok: false, skipped: "parser_off" });
   if (!supa && !r2Enabled()) return Response.json({ ok: false }, { status: 500 });
   const form = await req.formData();
   const f = form.get("photo");

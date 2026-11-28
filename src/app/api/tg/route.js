@@ -10,7 +10,7 @@ import { geocodeInCity } from "@/lib/geocode";
 import { normType } from "@/lib/classify";
 import { CH_BATUMI, CH_TBILISI, pickChannel, postToChannel } from "@/lib/tgChannel";
 import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModeration";
-import { getAllUnits } from "@/data/source";
+import { getOwnUnits } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
 import { getUsdGel } from "@/lib/rate";
 import { parseStart, isStop, handleSubscribeStart, handleStop } from "@/lib/chat/subscribe";
@@ -507,7 +507,7 @@ async function onMessage(msg) {
   if ((subToken || isStop(text)) && msg.chat?.type === "private") {
     const deps = {
       db: supa, siteUrl: SITE, rate: await getUsdGel().catch(() => 2.7),
-      loadUnits: async () => (await getAllUnits()).map(stripPrivate),
+      loadUnits: async () => (await getOwnUnits()).map(stripPrivate), // подборка подписчику: без парсинга (T-20261129-01)
       send: (chat_id, html) => tg("sendMessage", { chat_id, text: html, parse_mode: "HTML", disable_web_page_preview: true }),
     };
     try {

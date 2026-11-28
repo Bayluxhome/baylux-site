@@ -8,6 +8,7 @@ import { unstable_cache } from "next/cache";
 import { assessCoords, CITY_CENTER } from "@/lib/geo";
 import { normDeal, normType } from "@/lib/classify";
 import { PHONE } from "@/config";
+import { rowTier, isParsedRow, parserMaxDays, isOwnUnit } from "@/lib/tier";
 
 const KIND_COMPLEX = /жк|новострой|комплекс|complex/i;
 
@@ -36,9 +37,17 @@ function groupRows(rows) {
   const by = new Map();      // slug дома → дом
   const groups = new Map();  // ключ «адрес|ЖК» → дома с этим ключом (делятся по расстоянию)
   const usedUnitSlugs = new Set();
+  // Отказ от парсинга (T-20261129-01): спарсенное объявление видно в каталоге и на карте только parserMaxDays()
+  // дней от created_at. Включается переменной PARSER_MAX_DAYS=30 в Vercel (по умолчанию выключено, после подтверждения Мозга).
+  // Из базы ничего не удаляется; вернуть всё: убрать переменную.
+  const maxDays = parserMaxDays();
+  const parsedCut = maxDays > 0 ? Date.now() - maxDays * 864e5 : 0;
+  let parsedHidden = 0;
   rows.forEach((r) => {
     const dealU = normDeal(r.deal);
     if (!dealU) { console.warn("listing skipped: unknown deal", r.id, r.deal); return; }
+    const parsed = isParsedRow(r);
+    if (parsed && parsedCut) { const ts = Date.parse(r.created_at || ""); if (Number.isFinite(ts) && ts < parsedCut) { parsedHidden++; return; } }
     const name = cleanAddress(r.building_name) || "Объект";
     const complexRaw = String(r.complex || "").trim();
     const cxKey = normComplex(complexRaw);
@@ -89,10 +98,7 @@ function groupRows(rows) {
     const boost = parseInt(r.boost, 10) || 0;
     if (boost > (b.boost || 0)) b.boost = boost;
     // 26.11 (Дмитрий): порядок в выдаче — наши объекты (вручную/в управлении) > собственники сами > партнёры > парсинг.
-    const bxMail = /^bayluxhome@/i.test(String(r.owner_email || ""));
-    const tier = r.managed_by_baylux ? 4
-      : (!r.batch_id && !r.source_url) ? (bxMail ? 4 : (r.seller_type === "agent" ? 2 : 3))
-      : (r.owner_email && !bxMail ? 2 : 1);
+    const tier = rowTier(r); // формула в lib/tier.js
     if (tier > (b.tier || 0)) b.tier = tier;
     if (r.complex && !b.complex) b.complex = r.complex;
     // slug объявления должен быть уникальным на всём сайте. Раньше «адрес-тип-цена» совпадал у
@@ -142,12 +148,15 @@ function groupRows(rows) {
       perM2,
       boost,
       tier, // старшинство источника САМОГО объявления: 4 наши, 3 собственник, 2 агент вручную, 1 парсинг/пачка
+      parsed, // пришло загрузчиком парсера (T-20261129-01): Tati, подписки, «Свежие» и счётчик главной его не показывают
       about: cleanDesc(r.about),
       lang: r.lang || "ru",
       desc_ru: cleanDesc(r.desc_ru), desc_en: cleanDesc(r.desc_en), desc_ka: cleanDesc(r.desc_ka),
     });
   });
-  return Array.from(by.values()).filter((b) => b.units.length > 0);
+  const out = Array.from(by.values()).filter((b) => b.units.length > 0);
+  out.parsedHidden = parsedHidden;
+  return out;
 }
 
 const ARCHIVE_DAYS = 60; // сколько дней объявление живёт на сайте до архива
@@ -197,6 +206,7 @@ async function fetchSupabase() {
   }
   if (ok && !all.length) ok = false; // одобренных объявлений не может быть 0 — это сбой, а не пустая база
   const out = groupRows(all); // при сбое — то, что успели собрать (страницы сайта не падают)
+  // Если спрятан старый парсинг, «своих» объявлений может быть мало: пустой каталог тогда не сбой (ok остаётся true).
   out.ok = ok;
   out.rows = all.length;
   return out;
@@ -328,7 +338,7 @@ async function buildAll() {
   const merged = mergeBuildings(fromSupa, fromSheet);
   const list = merged.length ? merged : LOCAL;
   // Полнота загрузки (fix8): без Supabase (локальная разработка) считаем данные полными.
-  const meta = { ok: !supa || fromSupa.ok !== false, rows: fromSupa.rows || 0, local: list === LOCAL, at: Date.now() };
+  const meta = { ok: !supa || fromSupa.ok !== false, rows: fromSupa.rows || 0, local: list === LOCAL, at: Date.now(), parsedHidden: fromSupa.parsedHidden || 0 };
   // Обогащаем цену/валюту/цену за м² для ВСЕХ источников (Sheet/локальные без price_num)
   const enriched = list.map((b) => ({ ...b, units: b.units.map(enrichUnit) }));
   // Скрываем с сайта объявления без собственных фото.
@@ -379,7 +389,9 @@ function buildSnapshot(raw) {
     if (old !== b.slug && !buildingBySlug.has(old) && !legacyBuilding.has(old)) legacyBuilding.set(old, b.slug);
     if (!addrToBuilding.has(old)) addrToBuilding.set(old, b.slug);
   }
-  return { raw, pub, unitsPub, unitsRaw, bySlugPub, bySlugRaw, buildingBySlug, legacyBuilding, addrToBuilding, meta: raw.meta || { ok: true } };
+  // «Свои» объявления (наши, собственники, агенты вручную) без парсинга: для Tati, подписок, «Свежих» и счётчика главной.
+  const unitsOwn = unitsPub.filter(isOwnUnit);
+  return { raw, pub, unitsPub, unitsOwn, unitsRaw, bySlugPub, bySlugRaw, buildingBySlug, legacyBuilding, addrToBuilding, meta: raw.meta || { ok: true } };
 }
 
 // Неполный снимок (Supabase ответил ошибкой) держим только BAD_RETRY_MS и вместо него отдаём последний
@@ -407,9 +419,16 @@ export function invalidateBuildingsIfBad() { if (memo.ttl === BAD_RETRY_MS) memo
 
 // Для поиска в чате (fix8): публичные объявления + признак полноты загрузки
 // (meta.ok=false — загрузка не удалась; meta.stale=true — отдан последний полный снимок).
+// С 29.11 (T-20261129-01) поиск Tati, подписки и рассылка видят только «свои» объявления, без парсинга.
+// all — сколько объявлений в каталоге всего (для проверки, что база загрузилась).
 export async function getUnitsForSearch() {
   const snap = await getSnapshotShared();
-  return { units: snap.unitsPub, meta: snap.meta || { ok: true } };
+  return { units: snap.unitsOwn || snap.unitsPub.filter(isOwnUnit), all: snap.unitsPub.length, meta: snap.meta || { ok: true } };
+}
+// «Свои» объявления для главной: «Свежие объекты» и счётчик.
+export async function getOwnUnits() {
+  const snap = await getSnapshot();
+  return snap.unitsOwn || snap.unitsPub.filter(isOwnUnit);
 }
 const getSnapshot = cache(() => getSnapshotShared());
 const getBuildings = cache(async () => (await getSnapshot()).raw);
