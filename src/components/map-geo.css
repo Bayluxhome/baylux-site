@@ -1,0 +1,19 @@
+/* Карта с привязкой к домам (T-20261129-02): метка дома, кнопка 3D, большая карта /map. */
+.hm-pin{cursor:pointer;font-variant-numeric:tabular-nums}
+.hm-pin.many{padding-left:9px;padding-right:11px}
+.hm-pin:hover,.hm-pin:focus-visible{background:#0A3A6B;z-index:3}
+.bx-3d-btn{font:700 12px Inter,sans-serif;color:#01274B}
+.bx-3d-btn.on{background:#01274B!important;color:#fff}
+.hm-sub{width:100%;border:0;border-top:1px solid var(--line);background:#fff;cursor:pointer;font:700 14px Inter,sans-serif;min-height:44px}
+.hm-sub:focus-visible{outline:3px solid #2B7BD6;outline-offset:-3px}
+.hm-legend>span:first-child{max-width:640px}
+.hm-screen{display:flex;flex-direction:column;height:calc(100vh - 72px - 58px);min-height:440px}
+.hm-screen .hm-bar{padding:10px 24px;margin:0;background:#fff;border-bottom:1px solid var(--line)}
+.hm-screen .hm-box{flex:1 1 auto;height:auto;min-height:0;border-radius:0;border:0;box-shadow:none}
+.hm-screen .hm-legend{padding:8px 24px;margin:0;background:#fff;font-size:12px}
+.map-pick-note{font-size:13px;color:#4A5868;margin:4px 0 0}
+@media (max-width:760px){
+  .hm-screen{height:calc(100dvh - 64px - 58px)}
+  .hm-screen .hm-bar,.hm-screen .hm-legend{padding-left:12px;padding-right:12px}
+  .hm-screen .hm-legend{display:none}
+}

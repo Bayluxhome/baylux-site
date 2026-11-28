@@ -4,6 +4,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import { MAPBOX_TOKEN } from "@/config";
 import { useLang } from "@/components/LangContext";
 import { typeLabel, cityLabel, translitAddress } from "@/lib/dict";
+import { buildingAtPixel, inBuilding } from "@/lib/geo/mapBuildings";
 
 const DEALCLASS = { sale: "b-sale", rent: "b-rent", daily: "b-daily" };
 function shortPrice(s) {
@@ -183,7 +184,16 @@ export default function MapView({ buildings = [], center = [41.642, 41.632], zoo
         if (!markersRef.current.length && (buildingsRef.current || []).length) renderMarkers();
       });
       // клик по пустому месту карты — закрыть карточку (по маркеру срабатывает свой обработчик)
-      map.on("click", () => closeCard());
+      // T-20261129-02: клик по самому зданию (не только по метке) открывает дом, чья метка стоит в этом здании.
+      map.on("click", (e) => {
+        const bld = buildingAtPixel(map, e.point);
+        if (bld) {
+          for (const hit of markerBySlugRef.current.values()) {
+            if (inBuilding(bld, [hit.b.lng, hit.b.lat], 8)) { selectBuilding(hit.b, hit.el); return; }
+          }
+        }
+        closeCard();
+      });
     })();
 
     return () => {
