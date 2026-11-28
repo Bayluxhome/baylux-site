@@ -39,7 +39,7 @@ export default async function NewsPage() {
         <div className="news-grid">
           {rows.map((n) => (
             <Link key={n.id} href={`/news/${n.id}`} className="news-card">
-              {n.image && <div className="news-img"><img src={n.image} alt={newsField(n, "title", lang)} /></div>}
+              <div className="news-img"><img src={n.image || "/hero-batumi.jpg"} alt={newsField(n, "title", lang)} loading="lazy" /></div>
               <div className="news-body">
                 <div className="news-date">{fmtDate(n.created_at, lang)}</div>
                 <h2 className="news-title">{newsField(n, "title", lang)}</h2>
