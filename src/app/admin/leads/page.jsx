@@ -47,6 +47,8 @@ export default async function AdminLeadsPage() {
     status: l.status || "new",
     manager: l.manager || "",
     note: l.staff_note || "",
+    due: l.due_at || "",
+    dueReady: Object.prototype.hasOwnProperty.call(l, "due_at"), // sql/041 выполнен
     delivered: !!l.notified_at,
     notify_error: !l.notified_at && !!l.notify_error,
     handled_by: l.handled_by || "",

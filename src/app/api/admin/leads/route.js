@@ -43,10 +43,16 @@ export async function POST(req) {
     patch.staff_note = String(b.note || "").trim().slice(0, 2000) || null;
     patch.staff_note_at = now;
   }
+  // срок заявки (sql/041, слой календаря «Заявки со сроком»): ГГГГ-ММ-ДД или пусто
+  if (b.due !== undefined) {
+    const d = String(b.due || "");
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return Response.json({ ok: false, error: "bad_request" }, { status: 400 });
+    patch.due_at = d || null;
+  }
   if (Object.keys(patch).length) {
     const { error } = await supa.from("leads").update(patch).eq("id", id);
     if (error) {
-      const noCol = /column|schema cache|staff_note|manager/i.test(String(error.message || ""));
+      const noCol = /column|schema cache|staff_note|manager|due_at/i.test(String(error.message || ""));
       return Response.json({ ok: false, error: noCol ? "sql_needed" : "db" }, { status: noCol ? 409 : 500 });
     }
   }

@@ -9,15 +9,23 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@fullcalendar/core": "^6.1.22",
+    "@fullcalendar/daygrid": "^6.1.22",
+    "@fullcalendar/interaction": "^6.1.22",
+    "@fullcalendar/list": "^6.1.22",
+    "@fullcalendar/react": "^6.1.22",
+    "@fullcalendar/rrule": "^6.1.22",
+    "@fullcalendar/timegrid": "^6.1.22",
+    "@supabase/supabase-js": "2.45.4",
+    "@vercel/analytics": "2.0.1",
+    "jszip": "3.10.1",
+    "mapbox-gl": "^3.7.0",
     "next": "~14.2.30",
+    "nodemailer": "6.9.14",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "mapbox-gl": "^3.7.0",
-    "@supabase/supabase-js": "2.45.4",
-    "nodemailer": "6.9.14",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "jszip": "3.10.1",
+    "rrule": "^2.8.1",
     "sharp": "0.33.5",
-    "@vercel/analytics": "2.0.1"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

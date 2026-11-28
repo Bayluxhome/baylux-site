@@ -124,6 +124,9 @@ export default function AdminLeads({ leads: initial, sqlReady = true }) {
                       <option value="tatiana">{t("al_who_tatiana")}</option>
                     </select>
                   </label>
+                  {l.dueReady && <label style={lab}>{t("al_due")}
+                    <input type="date" style={sel} value={l.due || ""} disabled={busy === l.id} onChange={(e) => save(l.id, { due: e.target.value }, { due: e.target.value })} />
+                  </label>}
                   <label style={{ ...lab, flex: 1, minWidth: 220 }}>{t("al_note")}
                     <textarea rows={2} style={{ ...sel, width: "100%", resize: "vertical" }} maxLength={2000} placeholder={t("al_note_ph")} value={noteVal}
                       onChange={(e) => setNotes((n) => ({ ...n, [l.id]: e.target.value }))} />

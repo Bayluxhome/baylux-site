@@ -1,6 +1,6 @@
 "use client";
 // Меню админки (T-20261128-02, решение Дмитрия 28.11): строки, как на портале ZOND, в стиле Baylux.
-//   РАБОТА   — Мой день, Заявки, CRM (Собственники, Объекты, Клиенты, Показы — право «CRM»), Подборки, Новости
+//   РАБОТА   — Мой день, Календарь (T-20261128-05), Заявки, CRM (Собственники, Объекты, Клиенты, Показы — право «CRM»), Подборки, Новости
 //   АДМИНКА  — Сотрудники и роли, Люди, Аналитика, Журнал Tati, Сервис
 //   ОБУЧЕНИЕ — не показываем, пока раздел пуст (кнопок-пустышек быть не должно).
 // Какие пункты видит сотрудник, решает сервер (admin/layout.jsx → flags). Скрытие пункта — не защита:
@@ -19,6 +19,7 @@ export default function AdminMenu({ flags = {}, leadsNew = 0 }) {
 
   const work = [
     { href: "/admin/day", label: t("adm_my_day"), show: true, on: is("/admin/day") },
+    { href: "/admin/calendar", label: t("adm_calendar"), show: true, on: is("/admin/calendar") },
     { href: "/admin/leads", label: t("adm_leads"), show: flags.leads, on: is("/admin/leads"), badge: leadsNew },
     { group: t("adm_crm"), show: true },
     { href: "/admin/crm/owners", label: t("adm_owners"), show: flags.crm, on: is("/admin/crm/owners"), sub: true },

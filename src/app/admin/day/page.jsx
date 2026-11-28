@@ -5,7 +5,8 @@ import { verifySession, isAdmin, can } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
-import { loadCalendar, tbilisiDay, dayStartMs } from "@/lib/ical";
+import { tbilisiDay, dayStartMs } from "@/lib/ical";
+import AdminCalendar from "@/components/AdminCalendar";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Мой день — Админ", robots: { index: false, follow: false } };
@@ -30,8 +31,9 @@ export default async function AdminDayPage() {
   const dateLong = (d) => new Date(d + "T00:00:00Z").toLocaleDateString(loc, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
   const dayOf = (iso) => new Date(new Date(iso).getTime() + 4 * 3600e3).toISOString().slice(0, 10);
 
-  const [cal, leads, showings, freeing, publish] = await Promise.all([
-    loadCalendar([today, tomorrow]),
+  // Блок «Сегодня и завтра» — из общего календаря (/admin/calendar, T-20261128-05): свои события и задачи,
+  // показы, освобождение квартир, заявки со сроком и Google bayluxhome в одном списке.
+  const [leads, showings, freeing, publish] = await Promise.all([
     canLeads && supa ? safe(async () => (await supa.from("leads").select("*").in("status", ["new", "in_work"]).order("created_at", { ascending: false }).limit(200)).data || [], []) : [],
     canCrm && supa ? safe(async () => (await supa.from("crm_showings").select("*").gte("show_at", from).lt("show_at", to).order("show_at")).data || [], []) : [],
     canCrm && supa ? safe(async () => (await supa.from("crm_objects").select("id, address, rooms, price, currency, status, svobodna_s").gte("svobodna_s", today).lte("svobodna_s", in14).order("svobodna_s")).data || [], []) : [],
@@ -88,20 +90,8 @@ export default async function AdminDayPage() {
 
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", alignItems: "start" }}>
         <section style={card}>
-          <div style={head}><h2 style={h2}>📅 {t("day_cal_h")}</h2></div>
-          {cal.state === "off" && <Empty>{t("day_cal_off")}</Empty>}
-          {cal.state === "error" && <Empty>{t("day_cal_err")}</Empty>}
-          {cal.state === "ok" && [today, tomorrow].map((d, i) => (
-            <div key={d}>
-              <div style={sub}>{t(i ? "day_tomorrow" : "day_today")} · {dateShort(d)}</div>
-              {(cal.byDay[d] || []).length === 0 ? <Empty>{t("day_cal_empty")}</Empty> : cal.byDay[d].map((e, k) => (
-                <div key={k} style={row}>
-                  <span style={tm}>{e.allDay ? t("day_allday") : e.before ? "…" : time(e.ms)}</span>
-                  <span style={{ minWidth: 0 }}><b>{e.title || "—"}</b>{e.location ? <div style={soft}>{e.location}</div> : null}</span>
-                </div>
-              ))}
-            </div>
-          ))}
+          <div style={head}><h2 style={h2}>📅 {t("day_cal_h")}: {t("cal_today_h").toLowerCase()}</h2></div>
+          <AdminCalendar compact />
         </section>
 
         {canLeads && <section style={card}>
