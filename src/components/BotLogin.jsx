@@ -26,7 +26,14 @@ export default function BotLogin({ primary = false }) {
   function stop() { clearInterval(timer.current); timer.current = null; }
 
   useEffect(() => {
-    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    // 29.11: после возврата из Telegram вход подхватывался не сразу (опрос раз в 2,5 с, бот отмечает токен с задержкой) —
+    // теперь сразу проверяем и ещё 10 раз каждую секунду.
+    const onVis = () => {
+      if (document.visibilityState !== "visible" || !tokenRef.current) return;
+      check();
+      let n = 0;
+      const burst = setInterval(() => { n++; if (n > 10 || !tokenRef.current || !timer.current) { clearInterval(burst); return; } check(); }, 1000);
+    };
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("focus", onVis);
     return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", onVis); stop(); };
@@ -45,7 +52,7 @@ export default function BotLogin({ primary = false }) {
       setWaiting(true);
       stop();
       let tries = 0;
-      timer.current = setInterval(() => { tries++; if (tries > 240) { stop(); setWaiting(false); return; } check(); }, 2500);
+      timer.current = setInterval(() => { tries++; if (tries > 400) { stop(); setWaiting(false); return; } check(); }, 1500);
     } catch (e) { if (win) win.close(); setWaiting(false); }
   }
 
