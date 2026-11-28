@@ -46,8 +46,9 @@ export async function revokeSubscription(session, endpoint) {
 
 export async function countDevices(session) {
   if (!supa) return { n: 0, sql: false };
-  const { count, error } = await supa.from(T).select("id", { count: "exact", head: true }).eq("user_key", pushUserKey(session)).is("revoked_at", null);
-  return { n: count || 0, sql: !!error && noPushTable(error) };
+  // Обычный запрос, не head: у head-запроса нет текста ошибки, и «таблицы нет» было не отличить от «0 устройств».
+  const { data, error } = await supa.from(T).select("id").eq("user_key", pushUserKey(session)).is("revoked_at", null).limit(MAX_DEVICES);
+  return { n: (data || []).length, sql: !!error };
 }
 
 // Рассылка по списку устройств. build(lang) → { title, body, url, tag }. Служба ответила 404/410 —
