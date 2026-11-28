@@ -11,7 +11,8 @@ const GOLD = "#C9A24B";
 const isBld = (f) => f && f.sourceLayer === "building" && f.geometry && (f.geometry.type === "Polygon" || f.geometry.type === "MultiPolygon");
 const fid = (f) => (f.id != null ? "i" + f.id : "");
 
-// Слои: 3D-дома (видны при наклоне карты) и подсветка выбранного дома. Ставим под подписи, чтобы номера домов читались.
+// Слои: 3D-дома и подсветка выбранного дома. Пока карта без наклона, объёмные слои выключены
+// (иначе высокие дома «заваливаются» от центра экрана), подсветка плоская; при наклоне включается объём. Ставим под подписи, чтобы номера домов читались.
 export function addBuildingLayers(map) {
   if (!map || map.getSource(SEL)) return;
   let before;
@@ -22,16 +23,27 @@ export function addBuildingLayers(map) {
     if (map.getSource("composite") && !map.getLayer("bx-3d")) {
       map.addLayer({
         id: "bx-3d", type: "fill-extrusion", source: "composite", "source-layer": "building", minzoom: BLD_ZOOM,
-        filter: ["==", ["get", "extrude"], "true"],
+        filter: ["==", ["get", "extrude"], "true"], layout: { visibility: "none" },
         paint: { "fill-extrusion-color": "#E4DED2", "fill-extrusion-height": h, "fill-extrusion-base": base, "fill-extrusion-opacity": 0.85 },
       }, before);
     }
   } catch { /* стиль без слоя зданий: карта остаётся плоской */ }
   try {
     map.addSource(SEL, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    map.addLayer({ id: SEL + "-3d", type: "fill-extrusion", source: SEL, paint: { "fill-extrusion-color": GOLD, "fill-extrusion-height": ["coalesce", ["get", "h"], 6], "fill-extrusion-base": ["coalesce", ["get", "b"], 0], "fill-extrusion-opacity": 0.9 } }, before);
+    map.addLayer({ id: SEL + "-fill", type: "fill", source: SEL, paint: { "fill-color": GOLD, "fill-opacity": 0.6 } }, before);
+    map.addLayer({ id: SEL + "-3d", type: "fill-extrusion", source: SEL, layout: { visibility: "none" }, paint: { "fill-extrusion-color": GOLD, "fill-extrusion-height": ["coalesce", ["get", "h"], 6], "fill-extrusion-base": ["coalesce", ["get", "b"], 0], "fill-extrusion-opacity": 0.9 } }, before);
     map.addLayer({ id: SEL + "-line", type: "line", source: SEL, paint: { "line-color": NAVY, "line-width": 3 } }, before);
   } catch { /* подсветка не критична */ }
+  let tilted = false;
+  const sync = () => {
+    const on = map.getPitch() > 5;
+    if (on === tilted) return;
+    tilted = on;
+    const vis = (id, v) => { try { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v ? "visible" : "none"); } catch { /* слой снят */ } };
+    vis("bx-3d", on); vis(SEL + "-3d", on); vis(SEL + "-fill", !on);
+  };
+  map.on("pitch", sync);
+  sync();
 }
 
 // Собрать здание из кусков: один дом на стыке тайлов приходит несколькими кусками с одним id.
