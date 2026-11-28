@@ -144,6 +144,7 @@ export default function MapView({ buildings = [], center = [41.642, 41.632], zoo
         zoom,
         attributionControl: { compact: true },
         cooperativeGestures: className !== "map-screen",
+        maxPitch: 60, fadeDuration: 0, // T-20261129-05: без сильного наклона (до горизонта грузится полгорода) и без анимации подписей
       });
       mapRef.current = map;
       map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-left");

@@ -12,6 +12,15 @@
 //   - Tati: «покажи на карте» → событие bx:tati-map { ids } → на карте остаются только её варианты.
 // Точки грузятся один раз из /api/map-points, когда блок подходит к экрану (главная от этого не тяжелеет).
 // Метки и кластеры — HTML-оверлеи (как в MapView): им не нужны шрифты стиля Mapbox.
+// T-20261129-05 (3D зависало, карта долго открывалась):
+//   - поиск дома для точек без привязки шёл на каждой остановке карты пачкой до 80 точек, каждая точка = десятки запросов
+//     по всему экрану (замер: 0,3 с на точку при наклоне, до 29 с подряд). Теперь один запрос на точку, порциями по 14 мс,
+//     в 3D не выполняется вовсе;
+//   - метки пересчитываются не на каждом кадре, а раз в 200 мс и только для видимой части экрана (не больше MAX_PINS);
+//   - курсор над домом: не чаще раза в 120 мс, не во время движения, запрос только по слоям зданий;
+//   - наклон не больше 60°, объёмные дома с масштаба 16, подписи без анимации;
+//   - потеря графического контекста: карта пересоздаётся сама, без перезагрузки страницы;
+//   - библиотека карты и точки грузятся одновременно и заранее (за полтора экрана до блока), карта показывается, не дожидаясь точек.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -19,7 +28,7 @@ import { MAPBOX_TOKEN } from "@/config";
 import { useLang } from "@/components/LangContext";
 import { withLang } from "@/lib/i18nPath";
 import { typeLabel, cityLabel, translitAddress } from "@/lib/dict";
-import { addBuildingLayers, buildingAtPixel, buildingNear, highlightBuilding, inBuilding, Tilt3D, BLD_ZOOM } from "@/lib/geo/mapBuildings";
+import { addBuildingLayers, buildingAtPixel, buildingNear, hasBuildingAt, highlightBuilding, inBuilding, Tilt3D, BLD_ZOOM } from "@/lib/geo/mapBuildings";
 import "./map-geo.css";
 
 const DEALS = ["all", "rent", "sale", "daily"];
@@ -31,6 +40,10 @@ const SRC = "hm-pts";
 const MAX_ZOOM = 19;
 const CLUSTER_MAX = 15;   // с масштаба 16 кластеров нет: только дома
 const SNAP_ZOOM = 15.5;   // с этого масштаба ищем дом для точек без привязки
+const MAX_PITCH = 60;     // сильнее не наклоняем: у горизонта карта грузит и рисует в разы больше домов
+const MAX_PINS = 140;     // меток домов на экране одновременно (ближайшие к центру)
+const SYNC_MS = 200;      // метки пересчитываются не чаще
+const SNAP_SLICE_MS = 14; // порция поиска домов за один проход
 const usdOf = (p, rate) => (p.priceNum ? (p.gel ? p.priceNum / rate : p.priceNum) : 0);
 
 const money = (n) => "$" + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -63,6 +76,8 @@ export default function HomeMap({ variant = "home" }) {
   const [card, setCard] = useState(null); // { items, title, at: [lng, lat], bld } — выбранный дом
   const [mapOk, setMapOk] = useState(false);
   const [snapV, setSnapV] = useState(0);  // растёт, когда на карте нашлись дома для точек без привязки
+  const [want, setWant] = useState(false); // блок подошёл к экрану: пора создавать карту
+  const [gen, setGen] = useState(0);       // растёт, когда карту надо пересоздать (потерян графический контекст)
 
   const boxRef = useRef(null);
   const elRef = useRef(null);
@@ -74,13 +89,28 @@ export default function HomeMap({ variant = "home" }) {
   const fitRef = useRef(false);
   const rtRef = useRef(new Map());      // id объявления → { key, lng, lat }: дом, найденный на карте в этом сеансе
   const triedRef = useRef(new Set());   // ключи домов, для которых здание уже искали
+  const libRef = useRef(null);          // обещание с библиотекой карты (грузится один раз, одновременно с точками)
+  const syncT = useRef(0);              // таймер пересчёта меток
+  const snapT = useRef(0);              // таймер следующей порции поиска домов
+  const snapDirty = useRef(false);      // найдены новые дома, метки ещё не пересобраны
+  const lostT = useRef(0);              // таймер ожидания восстановления графического контекста
+  const lostN = useRef(0);              // сколько раз карту уже пересоздавали
+  const camRef = useRef(null);          // вид карты перед пересозданием
   const tRef = useRef(t); tRef.current = t;
   const langRef = useRef(lang); langRef.current = lang;
+
+  function loadLib() {
+    if (!libRef.current) libRef.current = import("mapbox-gl").then((m) => m.default).catch((e) => { libRef.current = null; throw e; });
+    return libRef.current;
+  }
 
   function load() {
     if (wantRef.current) return;
     wantRef.current = true;
     setState("loading");
+    setWant(true);
+    if (!mapRef.current) setGen((g) => g + 1); // повтор после ошибки: карту создаём заново
+    loadLib().catch(() => { /* ошибку покажет создание карты */ });
     fetch("/api/map-points?lang=" + lang)
       .then((r) => r.json())
       .then((j) => {
@@ -95,7 +125,9 @@ export default function HomeMap({ variant = "home" }) {
     const el = boxRef.current;
     if (!el) return;
     if (screen || typeof IntersectionObserver === "undefined") { load(); return; }
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { load(); io.disconnect(); } }, { rootMargin: "500px 0px" });
+    // за полтора экрана до блока: к моменту доскролла библиотека, стиль и точки уже загружены
+    const ahead = Math.round(Math.max(700, (window.innerHeight || 800) * 1.5));
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { load(); io.disconnect(); } }, { rootMargin: ahead + "px 0px" });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -195,17 +227,36 @@ export default function HomeMap({ variant = "home" }) {
     else { highlightBuilding(map, null); map.easeTo({ center: at, zoom: 16.5, duration: 600 }); map.once("idle", light); }
   }
 
-  // Метки кластеров и домов: пересобираем по тому, что сейчас на экране.
+  // Метки кластеров и домов: пересобираем по тому, что сейчас на экране. Вызывается не на каждом кадре,
+  // а через syncSoon (раз в SYNC_MS): при вращении в 3D это была лишняя работа 60 раз в секунду.
   function syncMarkers() {
     const map = mapRef.current, gl = glRef.current;
     if (!map || !gl || !map.getSource(SRC) || !map.isSourceLoaded(SRC)) return;
     const tt = tRef.current;
-    const feats = map.querySourceFeatures(SRC);
-    const seen = new Set();
+    let feats = [];
+    try { feats = map.querySourceFeatures(SRC); } catch { return; }
+    const cv = map.getCanvas();
+    const W = cv.clientWidth, H = cv.clientHeight, pad = 90;
+    const picked = new Map(); // ключ → { f, d }: только то, что попадает в экран
     for (const f of feats) {
       const pr = f.properties || {};
       const key = pr.cluster ? "c" + pr.cluster_id : "h" + pr.h;
-      if (seen.has(key)) continue;
+      if (picked.has(key)) continue;
+      let px;
+      try { px = map.project(f.geometry.coordinates); } catch { continue; }
+      if (px.x < -pad || px.x > W + pad || px.y < -pad || px.y > H + pad) continue;
+      const dx = px.x - W / 2, dy = px.y - H / 2;
+      picked.set(key, { f, d: pr.cluster ? -1 : dx * dx + dy * dy });
+    }
+    let list = Array.from(picked.entries());
+    const pins = list.filter((x) => x[1].d >= 0);
+    if (pins.length > MAX_PINS) {
+      pins.sort((x, y) => x[1].d - y[1].d);
+      list = list.filter((x) => x[1].d < 0).concat(pins.slice(0, MAX_PINS));
+    }
+    const seen = new Set();
+    for (const [key, { f }] of list) {
+      const pr = f.properties || {};
       seen.add(key);
       if (markers.current.has(key)) continue;
       const coords = f.geometry.coordinates;
@@ -229,7 +280,7 @@ export default function HomeMap({ variant = "home" }) {
         };
       } else {
         const h = housesRef.current[pr.h];
-        if (!h) continue;
+        if (!h) { seen.delete(key); continue; }
         const n = h.items.length;
         el.className = "price-pin hm-pin" + (n > 1 ? " many" : "");
         el.textContent = n > 1 ? (h.min ? `${n} · ${tt("hm_from").replace("{p}", shortPrice(h.min))}` : `${n} ${tt("hm_ads")}`) : shortPrice(h.items[0]);
@@ -243,11 +294,17 @@ export default function HomeMap({ variant = "home" }) {
     markers.current.forEach((m, key) => { if (!seen.has(key)) { m.remove(); markers.current.delete(key); } });
   }
 
+  function syncSoon() {
+    if (syncT.current) return;
+    syncT.current = setTimeout(() => { syncT.current = 0; syncMarkers(); }, SYNC_MS);
+  }
+
   // Дома на карту: один объект источника = один дом (n объявлений); кластер показывает сумму объявлений.
   function draw() {
     const map = mapRef.current, gl = glRef.current;
     if (!map || !gl || !map.getSource(SRC)) return;
     clearMarkers();
+    syncSoon();
     const list = housesRef.current;
     map.getSource(SRC).setData({
       type: "FeatureCollection",
@@ -266,17 +323,20 @@ export default function HomeMap({ variant = "home" }) {
 
   // При приближении: для домов на экране без привязки ищем здание в тайлах карты (в контуре или до 40 м).
   // Нашли → метка переезжает в центр здания, объявления одного здания собираются в одну метку. В базу ничего не пишется.
+  // Работает порциями по SNAP_SLICE_MS и только на плоской карте: в 3D это и было зависание (T-20261129-05).
   function snapPass() {
     const map = mapRef.current;
-    if (!map || map.getZoom() < SNAP_ZOOM || map.isMoving()) return;
+    clearTimeout(snapT.current); snapT.current = 0;
+    if (!map || map.getZoom() < SNAP_ZOOM || map.isMoving() || map.getPitch() > 20) return;
+    const flush = () => { if (snapDirty.current) { snapDirty.current = false; setSnapV((v) => v + 1); } };
     const bounds = map.getBounds();
-    const vis = housesRef.current.filter((h) => !triedRef.current.has(h.key) && h.key[0] === "c" && bounds.contains([h.lng, h.lat]));
-    if (!vis.length) return;
-    let changed = false, budget = 80;
+    const vis = housesRef.current.filter((h) => h.key[0] === "c" && !triedRef.current.has(h.key) && bounds.contains([h.lng, h.lat]));
+    if (!vis.length) { flush(); return; }
+    const t0 = performance.now();
     const byKey = new Map(housesRef.current.map((h) => [h.key, h]));
+    let left = 0;
     for (const h of vis) {
-      if (h.key[0] !== "c") { triedRef.current.add(h.key); continue; }
-      if (budget-- <= 0) break;
+      if (performance.now() - t0 > SNAP_SLICE_MS) { left++; continue; }
       triedRef.current.add(h.key);
       const b = buildingNear(map, [h.lng, h.lat]);
       if (!b || !b.key || !b.center) continue;
@@ -284,29 +344,54 @@ export default function HomeMap({ variant = "home" }) {
       const have = byKey.get("b:" + b.key);
       const rt = { key: "b:" + b.key, lng: have ? have.lng : b.center[0], lat: have ? have.lat : b.center[1] };
       for (const p of h.items) rtRef.current.set(p.id, rt);
-      changed = true;
+      snapDirty.current = true;
     }
-    if (changed) setSnapV((v) => v + 1);
+    if (left) snapT.current = setTimeout(snapPass, 80);
+    else flush();
   }
 
-  // Карта создаётся один раз, когда точки загружены.
+  // Графический контекст потерян и сам не вернулся: пересоздаём карту на том же месте, страницу не перезагружаем.
+  function recreate() {
+    const map = mapRef.current;
+    if (!map) return;
+    const giveUp = lostN.current >= 3; // три пересоздания не помогли: показываем «не загрузилась» с кнопкой «Повторить»
+    lostN.current++;
+    try { const c = map.getCenter(); camRef.current = { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing() }; } catch { camRef.current = null; }
+    clearMarkers();
+    clearTimeout(syncT.current); syncT.current = 0;
+    clearTimeout(snapT.current); snapT.current = 0;
+    try { map.remove(); } catch { /* карта уже снята */ }
+    mapRef.current = null;
+    setCard(null);
+    setMapOk(false);
+    if (giveUp) { wantRef.current = false; setState("err"); return; }
+    setGen((g) => g + 1);
+  }
+
+  // Карта создаётся, как только блок подошёл к экрану: точек не ждёт (они добавятся, когда придут).
+  // gen растёт при пересоздании после потери графического контекста.
   useEffect(() => {
-    if (state !== "ready" || mapRef.current || !elRef.current) return;
+    if (!want || mapRef.current || !elRef.current) return;
     let cancelled = false;
     (async () => {
       let mapboxgl;
-      try { mapboxgl = (await import("mapbox-gl")).default; } catch { setState("err"); return; }
+      try { mapboxgl = await loadLib(); } catch { wantRef.current = false; setState("err"); return; }
       if (cancelled || !elRef.current || mapRef.current) return;
       mapboxgl.accessToken = MAPBOX_TOKEN;
       glRef.current = mapboxgl;
+      const cam = camRef.current;
       let map;
       try {
         map = new mapboxgl.Map({
-          container: elRef.current, style: "mapbox://styles/mapbox/streets-v12", center: CENTER, zoom: 12.4, maxZoom: MAX_ZOOM,
+          container: elRef.current, style: "mapbox://styles/mapbox/streets-v12", center: cam ? cam.center : CENTER, zoom: cam ? cam.zoom : 12.4,
+          bearing: cam ? cam.bearing : 0, maxZoom: MAX_ZOOM, maxPitch: MAX_PITCH, fadeDuration: 0,
           attributionControl: { compact: true }, cooperativeGestures: !screen,
         });
-      } catch { setState("err"); return; }
+      } catch { wantRef.current = false; setState("err"); return; }
       mapRef.current = map;
+      const cv = map.getCanvas();
+      cv.addEventListener("webglcontextlost", () => { clearTimeout(lostT.current); lostT.current = setTimeout(() => { if (mapRef.current === map) recreate(); }, 2500); });
+      cv.addEventListener("webglcontextrestored", () => { clearTimeout(lostT.current); lostT.current = 0; });
       map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-left");
       map.addControl(new Tilt3D(tRef.current("hm_3d")), "top-left");
       map.addControl(new mapboxgl.FullscreenControl(), "top-right");
@@ -326,23 +411,30 @@ export default function HomeMap({ variant = "home" }) {
       };
       map.on("load", ready);
       map.on("styledata", () => { if (map.isStyleLoaded()) ready(); });
-      map.on("render", syncMarkers);
-      map.on("idle", snapPass);
+      map.on("move", syncSoon);
+      map.on("moveend", syncSoon);
+      map.on("sourcedata", (e) => { if (e && e.sourceId === SRC) syncSoon(); });
+      map.on("idle", () => { syncSoon(); snapPass(); });
       map.on("click", (e) => {
         const b = buildingAtPixel(map, e.point);
         if (b) selectBuilding(b); else closeCard();
       });
+      let hoverAt = 0, hoverOn = false;
+      const setHover = (on) => { if (on !== hoverOn) { hoverOn = on; cv.style.cursor = on ? "pointer" : ""; } };
       map.on("mousemove", (e) => {
-        if (map.getZoom() < BLD_ZOOM) { map.getCanvas().style.cursor = ""; return; }
-        let on = false;
-        try { on = map.queryRenderedFeatures(e.point).some((f) => f.sourceLayer === "building"); } catch { on = false; }
-        map.getCanvas().style.cursor = on ? "pointer" : "";
+        if (map.isMoving()) return; // во время вращения и сдвига курсор не пересчитываем
+        if (map.getZoom() < BLD_ZOOM) { setHover(false); return; }
+        const now = performance.now();
+        if (now - hoverAt < 120) return;
+        hoverAt = now;
+        setHover(hasBuildingAt(map, e.point));
       });
     })();
     return () => { cancelled = true; };
-  }, [state]);
+  }, [want, gen]);
 
   useEffect(() => () => {
+    clearTimeout(syncT.current); clearTimeout(snapT.current); clearTimeout(lostT.current);
     clearMarkers();
     if (mapRef.current) { try { mapRef.current.remove(); } catch { /* карта уже снята */ } mapRef.current = null; }
   }, []);
@@ -400,7 +492,7 @@ export default function HomeMap({ variant = "home" }) {
       </div>
       <div className="hm-box">
         <div className="hm-map" ref={elRef} />
-        {state !== "ready" && (
+        {(state === "err" || !mapOk) && (
           <div className="hm-wait">
             {state === "err"
               ? <><span>{t("hm_err")}</span><button type="button" className="hm-chip on" onClick={load}>{t("hm_retry")}</button></>

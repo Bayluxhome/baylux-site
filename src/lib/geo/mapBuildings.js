@@ -4,6 +4,7 @@
 import { polysOf, centerOf, pointInPolys, distToPolysM, areaM2, SNAP_RADIUS_M } from "@/lib/geo/buildings";
 
 export const BLD_ZOOM = 15;
+export const EXTR_ZOOM = 16; // объёмные дома только с этого масштаба (T-20261129-05): на мелком масштабе их слишком много
 const SEL = "bx-bsel";
 const NAVY = "#01274B";
 const GOLD = "#C9A24B";
@@ -22,7 +23,7 @@ export function addBuildingLayers(map) {
   try {
     if (map.getSource("composite") && !map.getLayer("bx-3d")) {
       map.addLayer({
-        id: "bx-3d", type: "fill-extrusion", source: "composite", "source-layer": "building", minzoom: BLD_ZOOM,
+        id: "bx-3d", type: "fill-extrusion", source: "composite", "source-layer": "building", minzoom: EXTR_ZOOM,
         filter: ["==", ["get", "extrude"], "true"], layout: { visibility: "none" },
         paint: { "fill-extrusion-color": "#E4DED2", "fill-extrusion-height": h, "fill-extrusion-base": base, "fill-extrusion-opacity": 0.85 },
       }, before);
@@ -44,6 +45,27 @@ export function addBuildingLayers(map) {
   };
   map.on("pitch", sync);
   sync();
+}
+
+// Плоские слои зданий стиля (без объёмного). Запрос только по ним в разы дешевле запроса по всем слоям карты,
+// особенно при наклоне (T-20261129-05). Список считается один раз на карту.
+export function flatBuildingLayers(map) {
+  if (!map) return null;
+  if (map.__bxFlat) return map.__bxFlat.length ? map.__bxFlat : null;
+  let ids = [];
+  try { ids = (map.getStyle().layers || []).filter((l) => l["source-layer"] === "building" && l.type === "fill").map((l) => l.id); } catch { return null; }
+  map.__bxFlat = ids;
+  return ids.length ? ids : null;
+}
+
+// Есть ли здание под точкой экрана (для курсора): один дешёвый запрос по слоям зданий.
+export function hasBuildingAt(map, px) {
+  if (!map || map.getZoom() < BLD_ZOOM) return false;
+  const flat = flatBuildingLayers(map);
+  try {
+    const layers = flat ? (map.getLayer("bx-3d") ? flat.concat("bx-3d") : flat) : undefined;
+    return map.queryRenderedFeatures(px, layers ? { layers } : undefined).some(isBld);
+  } catch { return false; }
 }
 
 // Собрать здание из кусков: один дом на стыке тайлов приходит несколькими кусками с одним id.
@@ -82,22 +104,29 @@ export function buildingNear(map, lngLat, radiusM = SNAP_RADIUS_M) {
   const mpp = (40075016.686 * Math.cos((lngLat[1] * Math.PI) / 180)) / (512 * Math.pow(2, map.getZoom())); // метров в пикселе
   const r = Math.max(4, radiusM / mpp);
   let feats = [];
-  try { feats = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]]); } catch { return null; }
-  const seen = new Set();
-  let best = null, bestD = Infinity, bestA = Infinity;
+  const layers = flatBuildingLayers(map);
+  try { feats = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], layers ? { layers } : undefined); } catch { return null; }
+  // T-20261129-05: раньше каждое здание-кандидат собиралось отдельным запросом по всему экрану (десятки запросов на одну точку,
+  // 0,3–0,8 с при наклоне). Теперь расстояние считаем по кускам из уже полученного ответа, а целиком собираем только лучшее здание.
+  const groups = new Map();
   for (const f of feats) {
     if (!isBld(f)) continue;
     const k = fid(f) || JSON.stringify(f.geometry.coordinates[0] && f.geometry.coordinates[0][0]);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const b = assemble(map, f);
-    if (!b.center) continue;
-    const d = distToPolysM(lngLat, b.polys);
-    const a = d === 0 ? areaM2(b.polys) : Infinity;
-    if (d < bestD || (d === 0 && bestD === 0 && a < bestA)) { best = b; bestD = d; bestA = a; }
+    let g = groups.get(k);
+    if (!g) { g = { hit: f, polys: [] }; groups.set(k, g); }
+    for (const poly of polysOf(f.geometry)) g.polys.push(poly);
+  }
+  let best = null, bestD = Infinity, bestA = Infinity;
+  for (const g of groups.values()) {
+    if (!g.polys.length) continue;
+    const d = distToPolysM(lngLat, g.polys);
+    const a = d === 0 ? areaM2(g.polys) : Infinity;
+    if (d < bestD || (d === 0 && bestD === 0 && a < bestA)) { best = g; bestD = d; bestA = a; }
   }
   if (!best || bestD > radiusM) return null;
-  return { ...best, dist: Math.round(bestD), inside: bestD === 0 };
+  const b = assemble(map, best.hit);
+  if (!b.center) return null;
+  return { ...b, dist: Math.round(bestD), inside: bestD === 0 };
 }
 
 export function highlightBuilding(map, b) {
