@@ -1,10 +1,11 @@
 // Новая главная «Tati, ваш персональный риелтор» (T-20261128-06): общий состав страницы.
 // Используется скрытой страницей /admin/tati-lab (lab) и главной при HOME_TATI=on.
-// Порядок по макету: фото Батуми + счётчик + карточка Tati → поиск по фильтрам → свежие объекты → собственникам.
+// Порядок по макету: фото Батуми + счётчик + карточка Tati → поиск по фильтрам → свежие объекты → карта (п. H) → собственникам.
 import Link from "next/link";
 import TatiHome from "@/components/TatiHome";
 import HeroSearch from "@/components/HeroSearch";
 import FreshListings from "@/components/FreshListings";
+import HomeMap from "@/components/HomeMap";
 import { getAllUnits } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
@@ -45,6 +46,8 @@ export default async function TatiHomePage({ lab = false }) {
         </div>
         <FreshListings units={fresh} />
       </section>
+
+      <HomeMap />
 
       <section className="wrap th-own-wrap">
         <div className="th-own">

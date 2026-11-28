@@ -23,6 +23,8 @@ const MAX_PHOTOS = 10;
 const MAX_REC_MS = 60000;
 const AVATAR = "/tati-avatar.svg";
 const SUB_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=s_[A-Za-z0-9_-]+$/;
+// «Покажи на карте» (RU/EN/KA): короткая команда выполняется сразу на странице, без запроса к модели (п. H).
+const MAP_RE = /(покаж[а-яё]*|показать|открой[а-яё]*|посмотреть|глянуть)\s+(мне\s+)?(их\s+|это\s+|все\s+|всё\s+|варианты\s+|объекты\s+|квартиры\s+)?на\s+карте|^\s*на\s+карте[\s.!?]*$|show\s+(me\s+)?(them\s+|these\s+|it\s+|all\s+)?on\s+(the\s+|a\s+)?map|რუკაზე\s+(მაჩვენე|მიჩვენე|აჩვენე|ნახვა)|(მაჩვენე|მიჩვენე|აჩვენე)\s+რუკაზე|^\s*რუკაზე[\s.!?]*$/i;
 const WA_NUMBER = "995599200796"; // WhatsApp Baylux (до WhatsApp Business Platform подписка ведёт в этот чат)
 
 const safeUrl = (u) => (typeof u === "string" && /^\/[A-Za-z0-9%_\-./?=&]*$/.test(u) ? u : "");
@@ -209,11 +211,26 @@ export default function TatiHome({ count = 0, lab = false }) {
     try { localStorage.removeItem(HIST_KEY); } catch { /* нет localStorage */ }
   }
 
+  // Карта под «Свежими объектами» (HomeMap) показывает варианты Tati. На телефоне сначала сворачиваем разговор.
+  function showOnMap(cards) {
+    const ids = (cards || []).map((c) => c.id);
+    const go = () => window.dispatchEvent(new CustomEvent("bx:tati-map", { detail: { ids } }));
+    if (fullRef.current) { closeFull(); setTimeout(go, 450); } else go();
+  }
+
   async function send(e, preset) {
     e?.preventDefault?.();
     const text = String(preset ?? input).trim();
     if (!text || busy) return;
     const voice = voiceNext.current; voiceNext.current = false;
+    const wantsMap = MAP_RE.test(text);
+    if (wantsMap && text.length <= 40) {
+      const lc = [...msgs].reverse().find((m) => m.cards && m.cards.length);
+      setMsgs([...msgs, { role: "user", content: text, ...(voice ? { voice: true } : {}) }, { role: "assistant", content: lc ? t("th_map_done") : t("th_map_none") }]);
+      setInput(""); setHint(""); setBook(null);
+      showOnMap(lc ? lc.cards : []);
+      return;
+    }
     const next = [...msgs, { role: "user", content: text, ...(voice ? { voice: true } : {}) }];
     setMsgs(next); setInput(""); setBusy(true); setHint(""); setBook(null);
     openFull();
@@ -228,6 +245,7 @@ export default function TatiHome({ count = 0, lab = false }) {
       const sub = typeof j.subscribe === "string" && SUB_RE.test(j.subscribe) ? j.subscribe : "";
       setMsgs([...next, { role: "assistant", content: j.reply || "…", ...(cards.length ? { cards, catalogUrl: safeUrl(j.catalogUrl) } : {}), ...(sub ? { sub } : {}) }]);
       if (j.draft && j.draft.deal) { setDraft(j.draft); setPub({ state: "idle", msg: "" }); }
+      if (wantsMap && cards.length) showOnMap(cards);
     } catch {
       setMsgs([...next, { role: "assistant", content: "…" }]);
     } finally { setBusy(false); }
@@ -505,6 +523,7 @@ export default function TatiHome({ count = 0, lab = false }) {
                         <div className="th-acts">
                           <button type="button" className="th-gold" onClick={() => setBook({ cards: m.cards, pick: m.cards.length === 1 ? m.cards[0].id : "", name: "", phone: "", state: "idle" })}>{t("th_book")}</button>
                           {m.catalogUrl && <Link className="th-navy" href={L(m.catalogUrl)} target="_blank">{t("th_all")}</Link>}
+                          <button type="button" className="th-plain" onClick={() => showOnMap(m.cards)}>{t("th_map_btn")}</button>
                         </div>
                       )}
                     </>

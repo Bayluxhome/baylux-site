@@ -141,6 +141,7 @@ function groupRows(rows) {
       priceNum: pNum,
       perM2,
       boost,
+      tier, // старшинство источника САМОГО объявления: 4 наши, 3 собственник, 2 агент вручную, 1 парсинг/пачка
       about: cleanDesc(r.about),
       lang: r.lang || "ru",
       desc_ru: cleanDesc(r.desc_ru), desc_en: cleanDesc(r.desc_en), desc_ka: cleanDesc(r.desc_ka),
