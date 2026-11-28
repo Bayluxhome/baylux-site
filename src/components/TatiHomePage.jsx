@@ -25,7 +25,7 @@ const slimBuilding = (b) => ({
 
 export default async function TatiHomePage({ lab = false }) {
   const allUnits = await getAllUnits();
-  // «Свежие объекты» и счётчик: только наши, собственников и агентов вручную, без парсинга (T-20261129-01).
+  // «Свежие объекты»: только наши, собственники, агенты вручную (T-20261129-01). Счётчик = вся база (Дмитрий 29.11 02:07).
   const ownUnits = await getOwnUnits();
   const fresh = [...ownUnits].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 24)
     .map((u) => ({ ...slimUnit(u), building: slimBuilding(u.building) }));
@@ -34,7 +34,7 @@ export default async function TatiHomePage({ lab = false }) {
 
   return (
     <div className="th">
-      <TatiHome count={ownUnits.length} lab={lab} />
+      <TatiHome count={allUnits.length} lab={lab} />
 
       <section className="wrap th-filters">
         <h2>{t("th_filters_h")}</h2>

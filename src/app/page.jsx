@@ -67,7 +67,7 @@ export default async function HomePage() {
   // Свежие объекты: дом без списка units — иначе к каждой карточке прицепляется весь дом.
   // 06.11: allUnits идёт в порядке домов (дом со свежим объявлением тянул за собой старые),
   // поэтому «Свежие» сортируем по дате публикации объявления.
-  // «Свежие объекты» и счётчик: без парсинга (T-20261129-01).
+  // «Свежие объекты»: без парсинга (T-20261129-01). Счётчик «объектов в базе» = вся база (Дмитрий 29.11 02:07).
   const ownUnits = await getOwnUnits();
   const freshUnits = [...ownUnits].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 60).map((u) => ({ ...slimUnit(u, 3), img: u.img, building: { ...slimBuilding(u.building), units: [] } }));
   const lang = getLang();
@@ -88,7 +88,7 @@ export default async function HomePage() {
 
   return (
     <>
-      <Hero count={ownUnits.length} />
+      <Hero count={allUnits.length} />
 
       <CategoryGrid />
 
