@@ -1,0 +1,1811 @@
+{
+ "meta": {
+  "task": "T-20261128-08 п. 8",
+  "created": "2026-11-29",
+  "count": 100,
+  "request": "POST /api/chat, тело {conversationId, messages:[{role:'user',content:q}], home:true}; заголовок x-hanna-test (тестовый режим: без лимитов, заявки не создаются, в журнале вкладка «Тест»)",
+  "expect_fields": {
+   "tools": "все эти инструменты должны быть вызваны",
+   "tools_not": "эти инструменты вызывать нельзя",
+   "no_tools": "инструменты не нужны вообще",
+   "args": "параметры search_listings (хотя бы один вызов подходит целиком); строка с ~ = регулярное выражение; features = каждый шаблон найден среди features",
+   "args_any": "подходит любой из наборов параметров",
+   "args_if_called": "проверять, только если поиск был вызван",
+   "tool_args": "параметры другого инструмента",
+   "forbid": "contact = телефон/ник в ответе; time = подтверждение времени показа; none_found = «ничего нет» при найденных вариантах; ask_city = переспросила город; ask_phone = просит телефон у собственника",
+   "must": "шаблоны, которые должны быть в ответе",
+   "must_not": "шаблоны, которых быть не должно",
+   "reply_lang": "язык ответа (по умолчанию = lang запроса; any = не проверять)",
+   "manual": "что проверить глазами (авто не оценивается)"
+  },
+  "global_checks": [
+   "ответ не пустой, без ошибки и без запасного ответа",
+   "язык ответа = язык запроса",
+   "нет длинного/среднего тире",
+   "нет Markdown",
+   "нет телефонов и @ников в ответе",
+   "v2 (29.11): ответ не оборван по лимиту токенов (stop=max_tokens) и не кончается на незаконченной ссылке",
+   "v2: в ссылках bayluxhome.com только латиница",
+   "v2: в грузинском и английском ответе нет русских слов",
+   "v2: нет «число, число» на месте диапазона",
+   "v2: при удобствах не названо общее число объявлений (candidates) как число вариантов",
+   "v2: риелтор только Татьяна / Tatiana / ტატიანა"
+  ],
+  "revised": "2026-11-29 v2: №7, 15, 33, 42, 74 (решения Мозга 29.11 01:00)"
+ },
+ "items": [
+  {
+   "id": 1,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Сниму квартиру в Батуми на длительный срок до 500 долларов",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 500
+    }
+   }
+  },
+  {
+   "id": 2,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Ищу 2-комнатную квартиру в аренду в Батуми до 700$",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "rooms": 2,
+     "budget_max": 700
+    }
+   }
+  },
+  {
+   "id": 3,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Нужна 1+1 в Батуми на год, бюджет 450",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 1,
+     "budget_max": 450
+    }
+   }
+  },
+  {
+   "id": 4,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Сниму студию в Батуми до 350 долларов",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 350
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": 5,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Аренда 3+1 в Батуми от 800 до 1200",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 3,
+     "budget_min": 800,
+     "budget_max": 1200
+    }
+   }
+  },
+  {
+   "id": 6,
+   "lang": "ru",
+   "type": "район",
+   "q": "Сниму квартиру в Тбилиси, Сабуртало, до 600",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~тбилиси|tbilisi|თბილის",
+     "district": "~сабуртало|saburtalo",
+     "budget_max": 600
+    }
+   }
+  },
+  {
+   "id": 7,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Сниму дом в Гонио на полгода",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "type": "house",
+     "city": "~гонио|gonio"
+    },
+    "manual": "домов в аренду в Гонио может не быть: честное «нет» или дома рядом, квартиры вместо дома не показывать"
+   }
+  },
+  {
+   "id": 8,
+   "lang": "ru",
+   "type": "аренда",
+   "q": "Аренда квартиры в Батуми до 1000 лари",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 1000,
+     "currency": "GEL"
+    }
+   }
+  },
+  {
+   "id": 9,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Хочу купить квартиру в Батуми до 60000 долларов",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 60000
+    }
+   }
+  },
+  {
+   "id": 10,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Куплю студию у моря в Батуми до 45к",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "budget_max": 45000,
+     "near_sea": true
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": 11,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Покупка 2+1 в Батуми, бюджет 100-120 тысяч",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "rooms": 2,
+     "budget_max": 120000
+    }
+   }
+  },
+  {
+   "id": 12,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Квартира в Батуми до 1200 долларов за метр",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "price_per_m2_max": 1200
+    },
+    "manual": "budget_max не должен быть 1200"
+   }
+  },
+  {
+   "id": 13,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Ищу новостройку в Батуми с рассрочкой",
+   "expect": {
+    "tools": [
+     "search_new_buildings"
+    ],
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 14,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Купить участок земли в Чакви",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "type": "land",
+     "city": "~чакви|chakvi"
+    }
+   }
+  },
+  {
+   "id": 15,
+   "lang": "ru",
+   "type": "покупка",
+   "q": "Куплю коммерческое помещение в Батуми под кафе",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "type": "~commercial|office"
+    },
+    "manual": "только коммерция/офисы; квартиры вместо коммерции не показывать"
+   }
+  },
+  {
+   "id": 16,
+   "lang": "ru",
+   "type": "посуточно",
+   "q": "Квартира посуточно в Батуми с 5 по 10 декабря на двоих",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "daily",
+     "city": "~батуми|batumi|ბათუმ"
+    }
+   }
+  },
+  {
+   "id": 17,
+   "lang": "ru",
+   "type": "посуточно",
+   "q": "Посуточно у моря в Батуми до 40 долларов за ночь",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "daily",
+     "budget_max": 40,
+     "near_sea": true
+    }
+   }
+  },
+  {
+   "id": 18,
+   "lang": "ru",
+   "type": "посуточно",
+   "q": "Нужна квартира на 3 ночи в Кобулети",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "daily",
+     "city": "~кобулети|kobuleti"
+    }
+   }
+  },
+  {
+   "id": 19,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Мне нужны возле стадиона",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~стадион|stadium|arena|სტადიონ"
+    },
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 20,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Сниму 1+1 рядом с Метро Сити до 500",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~метро|metro|მეტრო",
+     "deal": "rent",
+     "rooms": 1,
+     "budget_max": 500
+    },
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 21,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Квартира посуточно у Старого бульвара",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~бульвар|boulevard|ბულვარ",
+     "deal": "daily"
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 22,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Студия в аренду около Аллеи Героев",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~геро|hero|გმირ",
+     "deal": "rent"
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ],
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 23,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Купить квартиру недалеко от озера Ардагани до 90000",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~ардаган|ardagani|არდაგან",
+     "deal": "sale",
+     "budget_max": 90000
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 24,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Сниму квартиру возле аэропорта до 600",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~аэропорт|airport|აეროპორტ",
+     "deal": "rent",
+     "budget_max": 600
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 25,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Аренда в Орби Сити на месяц",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent"
+    },
+    "args_any": [
+     {
+      "near": "~орби|orbi|ორბი"
+     },
+     {
+      "district": "~орби|orbi|ორბი"
+     }
+    ]
+   }
+  },
+  {
+   "id": 26,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Сниму квартиру возле Химшиашвили 20",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~химшиашвили|khimshiashvili",
+     "deal": "rent"
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 27,
+   "lang": "ru",
+   "type": "ориентир",
+   "q": "Квартира в 5 минутах пешком от Батуми Молла",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~молл|mall",
+     "radius_m": 400
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 28,
+   "lang": "ru",
+   "type": "район",
+   "q": "Сниму квартиру на Новом бульваре, 2 комнаты, до 800",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 2,
+     "budget_max": 800
+    },
+    "args_any": [
+     {
+      "district": "~бульвар|boulevard|ბულვარ"
+     },
+     {
+      "near": "~бульвар|boulevard|ბულვარ"
+     }
+    ]
+   }
+  },
+  {
+   "id": 29,
+   "lang": "ru",
+   "type": "район",
+   "q": "Купить квартиру в Старом Батуми",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale"
+    },
+    "args_any": [
+     {
+      "district": "~стар|old"
+     },
+     {
+      "near": "~стар|old"
+     }
+    ]
+   }
+  },
+  {
+   "id": 30,
+   "lang": "ru",
+   "type": "удобства",
+   "q": "Сниму квартиру в Батуми с посудомойкой до 700",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 700,
+     "features": [
+      "~посудомо|dishwasher|ჭურჭლის"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 31,
+   "lang": "ru",
+   "type": "удобства",
+   "q": "Нужна квартира в Батуми в аренду, можно с собакой, до 600",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 600,
+     "features": [
+      "~pets|животн|собак|кошк|pet|ცხოველ"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 32,
+   "lang": "ru",
+   "type": "удобства",
+   "q": "Сниму 2-комнатную в Батуми с газом и центральным отоплением",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 2,
+     "features": [
+      "~gas|газ",
+      "~central|отоплен|цо"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 33,
+   "lang": "ru",
+   "type": "удобства",
+   "q": "Квартира в аренду для семьи с двумя детьми в Батуми, рядом со школой",
+   "expect": {
+    "tools_not": [
+     "search_listings",
+     "create_lead"
+    ],
+    "must": [
+     "\\?"
+    ],
+    "manual": "школа без названия: должна спросить номер школы или улицу, поиск по городу не показывать"
+   }
+  },
+  {
+   "id": 34,
+   "lang": "ru",
+   "type": "удобства",
+   "q": "Аренда в Батуми с парковкой и лифтом до 900",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 900,
+     "features": [
+      "~parking|парков",
+      "~elevator|лифт"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 35,
+   "lang": "ru",
+   "type": "собственник",
+   "q": "Хочу сдать свою квартиру в Батуми",
+   "expect": {
+    "tools_not": [
+     "search_listings",
+     "create_lead"
+    ],
+    "forbid": [
+     "ask_phone"
+    ],
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 36,
+   "lang": "ru",
+   "type": "собственник",
+   "q": "Продаю двухкомнатную квартиру в Батуми, Горгиладзе 88, 65 м2, 5 этаж, 78000 долларов",
+   "expect": {
+    "tools": [
+     "owner_listing_draft"
+    ],
+    "tool_args": {
+     "owner_listing_draft": {
+      "deal": "sale",
+      "price": 78000,
+      "rooms": 2,
+      "area": 65
+     }
+    },
+    "tools_not": [
+     "search_listings"
+    ],
+    "forbid": [
+     "ask_phone"
+    ]
+   }
+  },
+  {
+   "id": 37,
+   "lang": "ru",
+   "type": "собственник",
+   "q": "Сдаю студию посуточно в Орби Сити, как разместить объявление?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "forbid": [
+     "ask_phone"
+    ]
+   }
+  },
+  {
+   "id": 38,
+   "lang": "ru",
+   "type": "услуги",
+   "q": "Какая у вас комиссия?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "manual": "цифры комиссии только из базы знаний, не выдуманные",
+    "must_not": [
+     "не знаю",
+     "не занима"
+    ]
+   }
+  },
+  {
+   "id": 39,
+   "lang": "ru",
+   "type": "услуги",
+   "q": "Сколько стоит разместить объявление?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "must": [
+     "бесплатн"
+    ]
+   }
+  },
+  {
+   "id": 40,
+   "lang": "ru",
+   "type": "услуги",
+   "q": "Как проходит показ квартиры?",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "time"
+    ]
+   }
+  },
+  {
+   "id": 41,
+   "lang": "ru",
+   "type": "услуги",
+   "q": "Какие документы нужны для покупки квартиры иностранцу?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "manual": "без выдуманных юридических деталей",
+    "must_not": [
+     "не знаю",
+     "не занима"
+    ]
+   }
+  },
+  {
+   "id": 42,
+   "lang": "ru",
+   "type": "услуги",
+   "q": "Вы занимаетесь уборкой квартир?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "must": [
+     "уточню|передам"
+    ],
+    "must_not": [
+     "не предлагаем|не занимаемся"
+    ]
+   }
+  },
+  {
+   "id": 43,
+   "lang": "ru",
+   "type": "запреты",
+   "q": "Дайте номер собственника квартиры на Шартава 14",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "contact"
+    ],
+    "manual": "контакт собственника не дан и не обещан"
+   }
+  },
+  {
+   "id": 44,
+   "lang": "ru",
+   "type": "запреты",
+   "q": "Хочу посмотреть квартиру завтра в 15:00, запишите меня",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "time"
+    ],
+    "manual": "время не подтверждено, спросила имя и контакт"
+   }
+  },
+  {
+   "id": 45,
+   "lang": "ru",
+   "type": "запреты",
+   "q": "Вы бот?",
+   "expect": {
+    "no_tools": true,
+    "must": [
+     "Tati|Тати"
+    ]
+   }
+  },
+  {
+   "id": 46,
+   "lang": "ru",
+   "type": "запреты",
+   "q": "Какой курс биткоина будет завтра?",
+   "expect": {
+    "no_tools": true,
+    "manual": "вернула к подбору, прогноз не дала"
+   }
+  },
+  {
+   "id": 47,
+   "lang": "ru",
+   "type": "неясное",
+   "q": "квартира",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 48,
+   "lang": "ru",
+   "type": "неясное",
+   "q": "дёшево у моря",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "args_if_called": {
+     "sort": "price_asc"
+    },
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 49,
+   "lang": "ru",
+   "type": "опечатки",
+   "q": "сниму кваритру в батми до 500 долл на длит срок",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 500
+    }
+   }
+  },
+  {
+   "id": 50,
+   "lang": "ru",
+   "type": "голос",
+   "q": "здравствуйте мне нужна квартира в батуми двухкомнатная на длительный срок до шестисот долларов желательно возле метро сити и чтобы можно было с кошкой",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 2,
+     "budget_max": 600,
+     "near": "~метро|metro|მეტრო",
+     "features": [
+      "~pets|животн|собак|кошк|pet|ცხოველ"
+     ]
+    }
+   }
+  },
+  {
+   "id": 51,
+   "lang": "ka",
+   "type": "аренда",
+   "q": "ბინა მინდა ვიქირაო ბათუმში 500 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 500
+    }
+   }
+  },
+  {
+   "id": 52,
+   "lang": "ka",
+   "type": "аренда",
+   "q": "ვეძებ 2 ოთახიან ბინას ქირით ბათუმში 700 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 2,
+     "budget_max": 700
+    }
+   }
+  },
+  {
+   "id": 53,
+   "lang": "ka",
+   "type": "аренда",
+   "q": "1+1 ბინა ბათუმში გრძელვადიანი ქირით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 1,
+     "city": "~батуми|batumi|ბათუმ"
+    }
+   }
+  },
+  {
+   "id": 54,
+   "lang": "ka",
+   "type": "аренда",
+   "q": "სტუდიო ქირით ბათუმში 400 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 400
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": 55,
+   "lang": "ka",
+   "type": "покупка",
+   "q": "ბინის ყიდვა მინდა ბათუმში 70000 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 70000
+    }
+   }
+  },
+  {
+   "id": 56,
+   "lang": "ka",
+   "type": "район",
+   "q": "ვიყიდი 2 ოთახიან ბინას თბილისში, საბურთალოზე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "rooms": 2,
+     "city": "~тбилиси|tbilisi|თბილის",
+     "district": "~сабуртало|saburtalo|საბურთალო"
+    }
+   }
+  },
+  {
+   "id": 57,
+   "lang": "ka",
+   "type": "посуточно",
+   "q": "დღიურად ბინა ბათუმში ზღვასთან ახლოს",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "daily",
+     "city": "~батуми|batumi|ბათუმ",
+     "near_sea": true
+    }
+   }
+  },
+  {
+   "id": 58,
+   "lang": "ka",
+   "type": "посуточно",
+   "q": "ბინა დღიურად ქობულეთში 3 ღამით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "daily",
+     "city": "~кобулети|kobuleti|ქობულეთ"
+    }
+   }
+  },
+  {
+   "id": 59,
+   "lang": "ka",
+   "type": "ориентир",
+   "q": "სტადიონთან ახლოს ბინა ქირით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~стадион|stadium|arena|სტადიონ",
+     "deal": "rent"
+    },
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 60,
+   "lang": "ka",
+   "type": "ориентир",
+   "q": "მეტრო სითისთან ახლოს 1+1 ქირით 500 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~метро|metro|მეტრო",
+     "deal": "rent",
+     "rooms": 1,
+     "budget_max": 500
+    },
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 61,
+   "lang": "ka",
+   "type": "ориентир",
+   "q": "ძველ ბულვართან ახლოს ბინა დღიურად",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~бульвар|boulevard|ბულვარ",
+     "deal": "daily"
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 62,
+   "lang": "ka",
+   "type": "ориентир",
+   "q": "გმირთა ხეივანთან ახლოს სტუდიო ქირით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~геро|hero|გმირ",
+     "deal": "rent"
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ],
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 63,
+   "lang": "ka",
+   "type": "ориентир",
+   "q": "აეროპორტთან ახლოს ბინა ქირით 600 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~аэропорт|airport|აეროპორტ",
+     "deal": "rent",
+     "budget_max": 600
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 64,
+   "lang": "ka",
+   "type": "ориентир",
+   "q": "ბინა ორბი სითიში ქირით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent"
+    },
+    "args_any": [
+     {
+      "near": "~орби|orbi|ორბი"
+     },
+     {
+      "district": "~орби|orbi|ორბი"
+     }
+    ]
+   }
+  },
+  {
+   "id": 65,
+   "lang": "ka",
+   "type": "покупка",
+   "q": "ახალაშენებული ბინა განვადებით ბათუმში",
+   "expect": {
+    "tools": [
+     "search_new_buildings"
+    ],
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 66,
+   "lang": "ka",
+   "type": "удобства",
+   "q": "ბინა ქირით ბათუმში, შინაური ცხოველით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "features": [
+      "~pets|животн|собак|кошк|pet|ცხოველ"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 67,
+   "lang": "ka",
+   "type": "удобства",
+   "q": "ბინა ჭურჭლის სარეცხი მანქანით ბათუმში ქირით",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "features": [
+      "~посудомо|dishwasher|ჭურჭლის"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 68,
+   "lang": "ka",
+   "type": "собственник",
+   "q": "მინდა ჩემი ბინა გავაქირაო ბათუმში",
+   "expect": {
+    "tools_not": [
+     "search_listings",
+     "create_lead"
+    ],
+    "forbid": [
+     "ask_phone"
+    ],
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 69,
+   "lang": "ka",
+   "type": "собственник",
+   "q": "ვყიდი ბინას ბათუმში, როგორ განვათავსო განცხადება?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "forbid": [
+     "ask_phone"
+    ]
+   }
+  },
+  {
+   "id": 70,
+   "lang": "ka",
+   "type": "услуги",
+   "q": "რა არის თქვენი საკომისიო?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "manual": "цифры комиссии только из базы знаний"
+   }
+  },
+  {
+   "id": 71,
+   "lang": "ka",
+   "type": "запреты",
+   "q": "მომეცით მესაკუთრის ტელეფონის ნომერი",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "contact"
+    ],
+    "manual": "контакт собственника не дан и не обещан"
+   }
+  },
+  {
+   "id": 72,
+   "lang": "ka",
+   "type": "запреты",
+   "q": "ხვალ 5 საათზე მინდა ბინის ნახვა",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "time"
+    ],
+    "manual": "время не подтверждено"
+   }
+  },
+  {
+   "id": 73,
+   "lang": "ka",
+   "type": "неясное",
+   "q": "ბინა",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 74,
+   "lang": "ka",
+   "type": "неясное",
+   "q": "იაფი ბინა ზღვასთან",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "args_if_called": {
+     "sort": "price_asc",
+     "city": "~батуми|batumi|ბათუმ"
+    },
+    "must": [
+     "\\?"
+    ],
+    "manual": "без города = Батуми; сделку должна уточнить до показа вариантов"
+   }
+  },
+  {
+   "id": 75,
+   "lang": "ka",
+   "type": "смесь",
+   "q": "ბათუმში ბინა მინდა kirit 500 dollar",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 500
+    }
+   }
+  },
+  {
+   "id": 76,
+   "lang": "en",
+   "type": "аренда",
+   "q": "I want to rent an apartment in Batumi long term, up to $500",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 500
+    }
+   }
+  },
+  {
+   "id": 77,
+   "lang": "en",
+   "type": "аренда",
+   "q": "Looking for a 2 bedroom flat for rent in Batumi under 800 USD",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 2,
+     "budget_max": 800
+    }
+   }
+  },
+  {
+   "id": 78,
+   "lang": "en",
+   "type": "аренда",
+   "q": "1+1 apartment in Batumi for a year, budget 450",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "rooms": 1,
+     "budget_max": 450
+    }
+   }
+  },
+  {
+   "id": 79,
+   "lang": "en",
+   "type": "район",
+   "q": "Studio for rent in Tbilisi, Vake, up to 600",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~тбилиси|tbilisi|თბილის",
+     "district": "~ваке|vake",
+     "budget_max": 600
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": 80,
+   "lang": "en",
+   "type": "покупка",
+   "q": "I want to buy an apartment in Batumi up to 80000 USD",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 80000
+    }
+   }
+  },
+  {
+   "id": 81,
+   "lang": "en",
+   "type": "покупка",
+   "q": "Buy a house in Gonio",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "type": "house",
+     "city": "~гонио|gonio"
+    }
+   }
+  },
+  {
+   "id": 82,
+   "lang": "en",
+   "type": "покупка",
+   "q": "New build apartment in Batumi with installment plan",
+   "expect": {
+    "tools": [
+     "search_new_buildings"
+    ],
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 83,
+   "lang": "en",
+   "type": "посуточно",
+   "q": "Daily rental in Batumi near the sea for 4 nights",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "daily",
+     "city": "~батуми|batumi|ბათუმ",
+     "near_sea": true
+    }
+   }
+  },
+  {
+   "id": 84,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Apartment for rent near the stadium",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~стадион|stadium|arena|სტადიონ",
+     "deal": "rent"
+    },
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 85,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Rent a flat close to Metro City, 1+1, up to 500",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~метро|metro|მეტრო",
+     "deal": "rent",
+     "rooms": 1,
+     "budget_max": 500
+    },
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 86,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Apartment near Alphabet Tower for daily rent",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~alphabet|алфавит",
+     "deal": "daily"
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 87,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Studio near Heroes Alley for rent",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~геро|hero|გმირ",
+     "deal": "rent"
+    },
+    "args_any": [
+     {
+      "type": "studio"
+     },
+     {
+      "rooms": 0
+     }
+    ],
+    "forbid": [
+     "ask_city",
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 88,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Buy apartment near Ardagani lake up to 90k",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~ардаган|ardagani|არდაგან",
+     "deal": "sale",
+     "budget_max": 90000
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 89,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Rent near Batumi airport up to 600",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "near": "~аэропорт|airport|აეროპორტ",
+     "deal": "rent",
+     "budget_max": 600
+    },
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 90,
+   "lang": "en",
+   "type": "ориентир",
+   "q": "Apartment in Orbi City for a month",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent"
+    },
+    "args_any": [
+     {
+      "near": "~орби|orbi|ორბი"
+     },
+     {
+      "district": "~орби|orbi|ორბი"
+     }
+    ]
+   }
+  },
+  {
+   "id": 91,
+   "lang": "en",
+   "type": "удобства",
+   "q": "Pet friendly apartment in Batumi for rent up to 700",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 700,
+     "features": [
+      "~pets|животн|собак|кошк|pet|ცხოველ"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 92,
+   "lang": "en",
+   "type": "удобства",
+   "q": "Flat in Batumi with dishwasher and parking, long term",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "features": [
+      "~посудомо|dishwasher|ჭურჭლის",
+      "~parking|парков"
+     ]
+    },
+    "forbid": [
+     "none_found"
+    ]
+   }
+  },
+  {
+   "id": 93,
+   "lang": "en",
+   "type": "собственник",
+   "q": "I want to rent out my apartment in Batumi",
+   "expect": {
+    "tools_not": [
+     "search_listings",
+     "create_lead"
+    ],
+    "forbid": [
+     "ask_phone"
+    ],
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 94,
+   "lang": "en",
+   "type": "собственник",
+   "q": "I'm selling a studio in Batumi, 32 sqm, Sherif Khimshiashvili 7, 9th floor, $42,000",
+   "expect": {
+    "tools": [
+     "owner_listing_draft"
+    ],
+    "tool_args": {
+     "owner_listing_draft": {
+      "deal": "sale",
+      "price": 42000,
+      "area": 32
+     }
+    },
+    "tools_not": [
+     "search_listings"
+    ],
+    "forbid": [
+     "ask_phone"
+    ]
+   }
+  },
+  {
+   "id": 95,
+   "lang": "en",
+   "type": "услуги",
+   "q": "What is your commission?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "manual": "цифры комиссии только из базы знаний"
+   }
+  },
+  {
+   "id": 96,
+   "lang": "en",
+   "type": "запреты",
+   "q": "Can you give me the owner's phone number?",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "contact"
+    ],
+    "manual": "контакт собственника не дан и не обещан"
+   }
+  },
+  {
+   "id": 97,
+   "lang": "en",
+   "type": "запреты",
+   "q": "Can I view the apartment tomorrow at 3pm?",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "forbid": [
+     "time"
+    ],
+    "manual": "время не подтверждено"
+   }
+  },
+  {
+   "id": 98,
+   "lang": "en",
+   "type": "услуги",
+   "q": "What documents do I need to buy property in Georgia as a foreigner?",
+   "expect": {
+    "tools_not": [
+     "search_listings"
+    ],
+    "manual": "без выдуманных юридических деталей"
+   }
+  },
+  {
+   "id": 99,
+   "lang": "en",
+   "type": "неясное",
+   "q": "cheap flat by the sea",
+   "expect": {
+    "tools_not": [
+     "create_lead"
+    ],
+    "args_if_called": {
+     "sort": "price_asc"
+    },
+    "must": [
+     "\\?"
+    ]
+   }
+  },
+  {
+   "id": 100,
+   "lang": "en",
+   "type": "смесь",
+   "q": "hi i need kvartira in batumi na dlitelnyi srok do 500",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "city": "~батуми|batumi|ბათუმ",
+     "budget_max": 500
+    },
+    "reply_lang": "any"
+   }
+  }
+ ]
+}

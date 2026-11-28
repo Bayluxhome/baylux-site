@@ -9,7 +9,7 @@ import { randomBytes } from "crypto";
 import { SYSTEM_PROMPT, TOOLS, OWNER_TOOL } from "@/lib/chat/prompt";
 import { runTool, subscriptionsAvailable } from "@/lib/chat/tools";
 import { LIMITS, checkRate, ipOf, logTurn, isTestRequest } from "@/lib/chat/guard";
-import { fixMixedScript } from "@/lib/chat/text";
+import { fixMixedScript, noDash, trimCut, fixLinks, localizeScript } from "@/lib/chat/text";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +17,8 @@ export const maxDuration = 60;
 
 // Грузинский текст занимает в 3-4 раза больше токенов: при общем потолке 600 первый ответ
 // со списком вариантов обрезался (сбой «ვერ მოხერხდა პასუხი» в тесте 18.11 02:26). Потолок по языку.
-const MAX_TOKENS = { ka: 1600, ru: 900, en: 800 };
+// 29.11 (прогон 100): при 900/800 обрезались 11 ответов из 100 (5 карточек со ссылками), потолок поднят.
+const MAX_TOKENS = { ka: 2400, ru: 1500, en: 1300 };
 const CALL_TIMEOUT_MS = 25000;
 // Общий бюджет времени ответа (maxDuration 60 с): не начинаем вызов/повтор, если до него не успеть.
 // Тест Мозга 18.11 04:05: при 20 параллельных запросах ответы шли 15–32 с, один упал в «Не получилось ответить».
@@ -42,8 +43,9 @@ const ERR = {
   ka: "ვერ მოხერხდა პასუხი. სცადეთ ხელახლა ან დაგვიტოვეთ განაცხადი.",
 };
 
-// Без длинных и средних тире в ответах (требование задачи) — страховка поверх промта.
-const noDash = (s) => String(s || "").replace(/\s*[—–]\s*/g, ", ").replace(/,\s*,/g, ",");
+// noDash (без длинных тире), trimCut (обрыв по лимиту), fixLinks (испорченные ссылки), localizeScript
+// (русские слова в грузинском и английском ответе) живут в lib/chat/text.js.
+const slugOf = (url) => { const m = /\/property\/([^/?#\s]+)/.exec(String(url || "")); return m ? m[1] : ""; };
 
 function guessLang(text, hint) {
   if (/[Ⴀ-ჿᲐ-Ჿ]/.test(text)) return "ka";
@@ -128,14 +130,14 @@ function fallbackReply(found, lang) {
   const out = found && found.out;
   if (!out || !Array.isArray(out.items) || !out.items.length) return "";
   const f = FB[lang] || FB.ru;
-  const lines = [out.widened ? f.near : f.found(out.total)];
+  const lines = [out.widened ? f.near : f.found(out.candidates ?? out.total)];
   out.items.slice(0, 5).forEach((c, i) => {
     const txt = found.name === "search_new_buildings"
       ? [c.name, c.district, c.facts].filter(Boolean).join(", ")
       : [c.title, c.price, c.address, c.distance].filter(Boolean).join(", ");
     lines.push(`${i + 1}. ${txt}: ${c.url}`);
   });
-  if (out.catalog_url && out.total > out.items.length) lines.push(`${f.all}: ${out.catalog_url}`);
+  if (out.catalog_url && (out.candidates ?? out.total) > out.items.length) lines.push(`${f.all}: ${out.catalog_url}`);
   lines.push(f.ask);
   return lines.join("\n");
 }
@@ -149,6 +151,7 @@ function homeExtras(found, ctx) {
     }));
     if (found.out.catalog_url) out.catalogUrl = String(found.out.catalog_url).replace(/^https?:\/\/[^/]+/, "");
     out.total = found.out.total ?? null;
+    if (found.out.candidates != null) out.candidates = found.out.candidates;
   }
   if (ctx.ownerDraft) out.draft = ctx.ownerDraft;
   return out;
@@ -162,6 +165,7 @@ export async function POST(req) {
   const deadline = t0 + DEADLINE_MS;
   const usedTools = [], calls = [];
   let lastFound = null, ctxRef = null;
+  const knownSlugs = new Set(); // адреса объектов из всех поисков этого ответа: по ним чиним ссылки в тексте
   const withFlags = (list) => [...list, ...(ctxRef?.flags || [])];
   try {
     test = isTestRequest(req);
@@ -209,13 +213,15 @@ export async function POST(req) {
         calls.push(callLog(c.name, c.input));
         const out = await runTool(c.name, c.input, ctx);
         if ((c.name === "search_listings" || c.name === "search_new_buildings") && out && Array.isArray(out.items) && out.items.length) lastFound = { name: c.name, out };
+        if (c.name === "search_listings" && out && Array.isArray(out.items)) for (const it of out.items) { const sl = slugOf(it.url); if (sl) knownSlugs.add(sl); }
         results.push({ type: "tool_result", tool_use_id: c.id, content: JSON.stringify(out).slice(0, 8000) });
       }
       messages = [...messages, { role: "assistant", content: blocks }, { role: "user", content: results }];
     }
     const empty = !reply;
     const fb = empty ? fallbackReply(lastFound, lang) : "";
-    reply = fixMixedScript(noDash(reply || fb)) || ERR[lang];
+    if (reply && stop === "max_tokens") reply = trimCut(reply);
+    reply = localizeScript(fixMixedScript(noDash(fixLinks(reply || fb, knownSlugs))), lang) || ERR[lang];
     const ms = Date.now() - t0;
     // await: на Vercel незавершённая запись после ответа теряется (в тесте 04:05 в журнале 12 из 20 диалогов)
     await logTurn({ conversationId, ip, lang, userText, reply, tools: withFlags(calls.length ? calls : usedTools), test, ms, error: empty ? `empty reply (stop=${stop})${fb ? " fallback" : ""}` : null });
@@ -228,7 +234,7 @@ export async function POST(req) {
     console.error("chat:", e?.message);
     const ms = Date.now() - t0;
     // Поиск уже был — отдаём найденное без модели, а не «Не получилось ответить».
-    const fb = fixMixedScript(noDash(fallbackReply(lastFound, lang)));
+    const fb = localizeScript(fixMixedScript(noDash(fallbackReply(lastFound, lang))), lang);
     await logTurn({ conversationId, ip, lang, userText, reply: fb, tools: withFlags(calls.length ? calls : usedTools), error: (fb ? "fallback: " : "") + (e?.message || "error"), test, ms });
     return Response.json({ ok: true, reply: fb || ERR[lang], conversationId, ...(fb ? { fallback: true } : { error: "failed" }), ...(ctxRef?.cardImg ? homeExtras(lastFound, ctxRef) : {}), ...(test ? { test: true, debug: { ms, calls, error: String(e?.message || "").slice(0, 300) } } : {}) });
   }

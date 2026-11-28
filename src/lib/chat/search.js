@@ -119,12 +119,15 @@ const FEATURES = [
   ["balcony", /балкон\S*|лоджи\S*|balcon\S*|balkon\S*|აივან\S*/gi, /балкон|лоджи|balcon|balkon|აივან/i, /без балкона/i],
   ["ac", /кондиционер\S*|сплит\S*|air ?condition\S*|klima\S*|კონდიციონ\S*/gi, /кондиц|сплит|air.?condition|klima|კონდიციონ/i, null],
   ["elevator", /лифт\S*|elevator|(?<![a-z])lift(?![a-z])|asans[oö]r\S*|ლიფტ\S*/gi, /лифт|elevator|(?<![a-z])lift(?![a-z])|asansör|ლიფტ/i, /без лифта|лифта нет/i],
+  ["dishwasher", /посудомо\S*(?:\s+машин\S*)?|dish ?washer|bula[sş][iı]k\s+makine\S*|ჭურჭლის\s+სარეცხ\S*(?:\s+მანქან\S*)?/gi, /посудомо|dish ?washer|bula[sş][iı]k makine|ჭურჭლის სარეცხ/i, null],
+  ["kids", /(?:можно\s+)?с\s+(?:детьми|реб[её]нком)|(?<![a-z])(?:kids?|children)(?![a-z])|child[- ]friendly|ბავშვ\S*/gi, /с детьми|с реб[её]нком|(?<![a-z])(?:kids|children)(?![a-z])|child.friendly|ბავშვ/i, /без детей|no kids|no children/i],
+  ["internet", /интернет\S*|wi-?fi|вай-?фай|internet|ინტერნეტ\S*/gi, /интернет|wi-?fi|вай-?фай|internet|ინტერნეტ/i, null],
   ["washer", /стиральн\S*(?:\s+машин\S*)?|washing machine|washer|çamaşır\S*|სარეცხ\S*/gi, /стиральн|washing machine|washer|çamaşır|სარეცხ/i, null],
   ["sea_view", /вид\S*\s+на\s+море|sea ?view|deniz manzara\S*|ზღვის ხედ\S*/gi, /вид на море|sea.?view|deniz manzara|ზღვის ხედ/i, null],
   ["pool", /бассейн\S*|(?<![a-z])pool(?![a-z])|havuz\S*|აუზ\S*/gi, /бассейн|(?<![a-z])pool(?![a-z])|havuz|აუზ/i, null],
 ];
 const FEATURE_KEYS = new Set(FEATURES.map((f) => f[0]));
-const FEATURE_KEY_SYN = { heating: "central_heating", "центральное отопление": "central_heating", furnished: "furniture", pet: "pets", pets_allowed: "pets", air_conditioning: "ac", conditioner: "ac", lift: "elevator", washing_machine: "washer", seaview: "sea_view" };
+const FEATURE_KEY_SYN = { heating: "central_heating", "центральное отопление": "central_heating", furnished: "furniture", pet: "pets", pets_allowed: "pets", air_conditioning: "ac", conditioner: "ac", lift: "elevator", washing_machine: "washer", seaview: "sea_view", dish_washer: "dishwasher", children: "kids", child_friendly: "kids", wifi: "internet", "wi-fi": "internet" };
 // Признак из слова/фразы клиента или ключа; null — неизвестное условие (вернём в features_unknown).
 function featureKey(x) {
   const k = String(x || "").trim().toLowerCase();
@@ -418,6 +421,7 @@ function filterUnits(units, q, rate) {
  *   → бюджет +30% → бюджет без потолка (ближайшие по цене).
  * Сделку (аренда/покупка/посуточно) не меняем никогда.
  */
+const STRICT_TYPES = new Set(["house", "commercial", "office", "land", "garage"]);
 function widenSteps(q) {
   const steps = [];
   let cur = { ...q, a: { ...q.a } };
@@ -432,7 +436,9 @@ function widenSteps(q) {
   if (cur.ppmMin || cur.ppmMax) push("price_per_m2_dropped", (c) => { c.ppmMin = c.ppmMax = 0; });
   if (cur.rooms != null && !Number.isNaN(cur.rooms)) push("rooms_dropped", (c) => { c.rooms = null; });
   if (cur.bmax) push("budget_plus_30", (c) => { c.bmax = c.bmax * 1.3; });
-  if (cur.type) push("type_dropped", (c) => { c.type = ""; });
+  // Тип снимаем только у квартир/студий/новостроек. Дом, коммерцию, офис, участок, гараж на квартиры НЕ меняем
+  // (прогон 29.11: «дом в Гонио» и «коммерция» получали квартиры Батуми): честно «таких сейчас нет».
+  if (cur.type && !STRICT_TYPES.has(cur.type)) push("type_dropped", (c) => { c.type = ""; });
   if (cur.nearSea) push("near_sea_dropped", (c) => { c.nearSea = false; });
   if (cur.bmax || cur.bmin) push("budget_dropped", (c) => { c.bmax = 0; c.bmin = 0; c.nearestTo = q.bmax || q.bmin; });
   // Рядом с ориентиром (до 2,5 км) по этой сделке нет вообще ничего: показываем ближайшие, сколько бы до них ни было.
@@ -572,7 +578,16 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     res.features_requested = featKeys;
     if (featUnknown.length) res.features_unknown = featUnknown;
     res.features_confirmed = allYes;
-    res.features_note = "Эти условия НЕ фильтр: в объявлениях они почти не указаны. total посчитан без них. Варианты, где условие подтверждено (features.yes), стоят первыми. Покажи варианты и скажи, что наличие остальных условий уточним у владельца. Не говори, что вариантов нет.";
+    if (featKeys.length) {
+      // 29.11 (прогон 100): total при удобствах = только объявления, где условие подтверждено текстом или отметкой.
+      // Раньше total был «вся аренда города» (660) и Tati называла его как число вариантов «с посудомойкой».
+      res.candidates = list.length; // подходят по остальным условиям, удобство в них не указано
+      res.total = allYes;
+      res.catalog_exact = false;
+      res.features_note = allYes
+        ? "total = число объявлений, где запрошенные удобства ПОДТВЕРЖДЕНЫ (у них features.yes), они стоят первыми. Называй клиенту именно это число: «с подтверждённым условием нашла N». Ещё candidates объявлений подходят по остальным условиям, но удобство в них не указано: число candidates клиенту НЕ называй, скажи «по остальным уточню у владельца»."
+        : "Объявлений, где запрошенные удобства подтверждены, нет (total=0), но это НЕ значит, что вариантов нет: в объявлениях это просто не указано. Числа total и candidates клиенту НЕ называй. Покажи items как подходящие по остальным условиям и скажи: «в этих объявлениях условие не указано, уточню у владельца». Не говори «ничего нет».";
+    } else res.features_note = "Условия из features_unknown в объявлениях не отмечаются: покажи варианты и скажи, что уточнишь у владельца.";
   }
   if (used.nearPt) {
     const lg = langOf(lang);
@@ -594,5 +609,6 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     res.widened = widened;
     res.note = "Точно под все условия вариантов нет (exact_total=0). Показаны ближайшие: ослаблены условия из widened. Скажи клиенту, что именно ослаблено, и покажи эти варианты. Не говори, что вариантов нет.";
   }
+  if (!list.length && STRICT_TYPES.has(type)) res.note = "Объектов этого типа (" + type + ") по такому запросу сейчас нет, даже при поиске шире. Квартиры вместо него НЕ предлагай как найденное. Скажи честно, что таких объектов сейчас нет, и предложи: оставить контакт (подберём вручную и сообщим, когда появятся) или посмотреть другой тип жилья.";
   return res;
 }

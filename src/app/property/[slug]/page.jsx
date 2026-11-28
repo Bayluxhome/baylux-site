@@ -5,6 +5,7 @@ import Gallery from "@/components/Gallery";
 import AdminEdit from "@/components/AdminEdit";
 import { DEAL_LABEL, fmtMoney, isCoast } from "@/data/data";
 import { findUnit, buildingForDeadUnit } from "@/data/source";
+import { slugify } from "@/data/sheet";
 import { getRealtorForSlug } from "@/data/realtors";
 import LeadButton from "@/components/LeadButton";
 import TelegramContactButton from "@/components/TelegramContactButton";
@@ -55,6 +56,14 @@ export default async function PropertyPage({ params, searchParams }) {
   const collectionToken = /^[A-Za-z0-9_-]{8,32}$/.test(String(searchParams?.c || "")) ? String(searchParams.c) : "";
   const u = await findUnit(params.slug);
   if (!u) {
+    // Испорченный адрес (29.11: в ссылках чата попадалась кириллица, «…-kvартира-430»): приводим к латинице
+    // тем же правилом, что строит адреса объявлений, и ведём на настоящую страницу.
+    let raw = String(params.slug || "");
+    try { raw = decodeURIComponent(raw); } catch { /* адрес как есть */ }
+    if (/[^a-z0-9-]/.test(raw)) {
+      const fixedSlug = slugify(raw);
+      if (fixedSlug !== params.slug && await findUnit(fixedSlug)) permanentRedirect(withLang(getLang(), `/property/${fixedSlug}`));
+    }
     // Объявление снято — ведём на дом с тем же адресом (если там есть объекты), иначе 404.
     const bslug = await buildingForDeadUnit(params.slug);
     if (bslug) permanentRedirect(withLang(getLang(), `/building/${bslug}`));
