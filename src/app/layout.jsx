@@ -93,8 +93,8 @@ export default async function RootLayout({ children }) {
             <GoogleAnalytics />
             <MetaPixel />
             <VisitTracker />
-            {/* Чат-подборщик (T-20261118-02): виден только при CHAT_WIDGET=on или ?chat=1 */}
-            {!bare && <ChatWidget enabled={process.env.CHAT_WIDGET === "on"} />}
+            {/* Чат Tati: с 28.11 виден всем посетителям («да» Дмитрия). Выключить: CHAT_WIDGET=off в Vercel */}
+            {!bare && <ChatWidget enabled={process.env.CHAT_WIDGET !== "off"} />}
           </FilterProvider>
         </LangProvider>
       </body>
