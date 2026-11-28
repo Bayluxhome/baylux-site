@@ -802,6 +802,7 @@ export const DICT = {
     th_lab_stt_on: "Распознавание речи: сервис подключён",
     th_lab_stt_off: "Распознавание речи: сервис не подключён (в Chrome работает тестовое распознавание браузера)",
     adm_tati_lab: "Tati-lab",
+    lo_off_btn: "Сдана / продана", lo_del_btn: "Удалить", lo_off_h: "Снять объявление с сайта?", lo_off_p: "Объявление скроется с сайта, но не удалится: оно останется в вашем кабинете.", lo_off_do: "Снять с публикации", lo_off_done: "Снято с публикации", lo_del_h: "Удалить объявление?", lo_del_p: "Объявление и его фотографии удалятся навсегда. Если квартира сдана или продана, лучше выбрать «Сдана / продана».", lo_del_do: "Удалить навсегда", lo_cancel: "Отмена", lo_edit_h: "Объявление больше не нужно?",
   },
   en: {
     nav_sale: "Buy", nav_rent: "Rent", nav_new: "New buildings", nav_daily: "Daily", nav_services: "Services",
@@ -1587,6 +1588,7 @@ export const DICT = {
     th_lab_stt_on: "Speech recognition: service connected",
     th_lab_stt_off: "Speech recognition: service not connected (Chrome uses test browser recognition)",
     adm_tati_lab: "Tati-lab",
+    lo_off_btn: "Rented / sold", lo_del_btn: "Delete", lo_off_h: "Take the listing off the site?", lo_off_p: "The listing will be hidden from the site but not deleted: it stays in your account.", lo_off_do: "Unpublish", lo_off_done: "Unpublished", lo_del_h: "Delete the listing?", lo_del_p: "The listing and its photos will be deleted permanently. If the property is rented or sold, choose \"Rented / sold\" instead.", lo_del_do: "Delete permanently", lo_cancel: "Cancel", lo_edit_h: "No longer need this listing?",
   },
   ka: {
     nav_sale: "ყიდვა", nav_rent: "ქირა", nav_new: "ახალი კორპუსები", nav_daily: "დღიურად", nav_services: "სერვისები",
@@ -2372,6 +2374,7 @@ export const DICT = {
     th_lab_stt_on: "მეტყველების ამოცნობა: სერვისი ჩართულია",
     th_lab_stt_off: "მეტყველების ამოცნობა: სერვისი არ არის ჩართული (Chrome-ში მუშაობს ბრაუზერის სატესტო ამოცნობა)",
     adm_tati_lab: "Tati-lab",
+    lo_off_btn: "გაქირავდა / გაიყიდა", lo_del_btn: "წაშლა", lo_off_h: "მოვხსნათ განცხადება საიტიდან?", lo_off_p: "განცხადება საიტზე აღარ გამოჩნდება, მაგრამ არ წაიშლება: ის თქვენს კაბინეტში დარჩება.", lo_off_do: "გამოქვეყნებიდან მოხსნა", lo_off_done: "მოხსნილია", lo_del_h: "წავშალოთ განცხადება?", lo_del_p: "განცხადება და მისი ფოტოები სამუდამოდ წაიშლება. თუ ბინა გაქირავდა ან გაიყიდა, უმჯობესია აირჩიოთ „გაქირავდა / გაიყიდა“.", lo_del_do: "სამუდამოდ წაშლა", lo_cancel: "გაუქმება", lo_edit_h: "განცხადება აღარ გჭირდებათ?",
   },
 };
 

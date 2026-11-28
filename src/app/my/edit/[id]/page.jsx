@@ -4,6 +4,9 @@ import Link from "next/link";
 import { verifySession, can, owns, isResponsible } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import AddListingForm from "@/components/AddListingForm";
+import { ListingOwnerActions } from "@/components/CabinetDashboard";
+import { getLang } from "@/lib/serverLang";
+import { t as tr } from "@/lib/dict";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Редактирование объявления" };
@@ -68,6 +71,15 @@ export default async function EditListingPage({ params }) {
       <h1 style={{ color: "var(--navy)", marginBottom: 6 }}>Редактирование объявления</h1>
       <p style={{ color: "var(--ink-soft)", marginBottom: 14 }}>{keepLive ? "Изменения публикуются сразу — без модерации." : "После сохранения объявление снова уйдёт на модерацию и временно скроется с сайта."}</p>
       <AddListingForm initial={initial} editId={r.id} />
+      {/* П.9: снять с публикации или удалить. Только владельцу: /api/my-listing проверяет принадлежность. */}
+      {mine && (
+        <div style={{ marginTop: 28, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
+          <div style={{ color: "var(--navy)", fontWeight: 600, marginBottom: 10 }}>{tr(getLang(), "lo_edit_h")}</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <ListingOwnerActions page id={r.id} title={r.building_name || ""} status={r.status} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

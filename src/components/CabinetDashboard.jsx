@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useLang } from "@/components/LangContext";
 
@@ -12,6 +12,10 @@ export default function CabinetDashboard({ stats, stale: staleInit, leads, serie
   const [tab, setTab] = useState("views");
   const [leadList, setLeadList] = useState(leads || []);
   const [leadBusy, setLeadBusy] = useState(null);
+  // «Мои объекты» в состоянии: после «Удалить» строка исчезает, после «Сдана / продана» меняется статус (П.9).
+  const [objs, setObjs] = useState(objects || []);
+  const onGone = (id) => { setObjs((l) => l.filter((x) => x.id !== id)); setStale((l) => l.filter((x) => x.id !== id)); };
+  const onOff = (id) => { setObjs((l) => l.map((x) => (x.id === id ? { ...x, status: "rejected", slug: null } : x))); setStale((l) => l.filter((x) => x.id !== id)); };
 
   // Статус заявки: new → in_work → done. Право проверяет сервер (/api/lead-status).
   async function setLeadStatus(id, status) {
@@ -114,13 +118,13 @@ export default function CabinetDashboard({ stats, stale: staleInit, leads, serie
           {/* «Мои объекты» — первые шесть с фото, характеристиками, статусом; остальное — в разделе */}
           <div className="cab-card">
             <div className="cab-h"><h2>{t("cab_nav_objects")}</h2><Link className="cab-ed" href="/my/objects">{t("cab_all_objects")} →</Link></div>
-            {objects.length === 0 ? (
+            {objs.length === 0 ? (
               <div className="cab-empty-box">
                 <p className="cab-empty">{t("cab_objects_empty")}</p>
                 <p className="cab-sub">{t("cab_objects_empty_p")}</p>
                 <Link className="btn btn-gold" href="/add">＋ {t("cab_nav_add")}</Link>
               </div>
-            ) : objects.slice(0, 6).map((o) => (
+            ) : objs.slice(0, 6).map((o) => (
               <div className="cab-upd" key={o.id}>
                 <img className="cab-ph" src={o.photo} alt="" />
                 <div className="cab-in">
@@ -131,6 +135,7 @@ export default function CabinetDashboard({ stats, stale: staleInit, leads, serie
                 <div className="cab-acts">
                   {o.slug && <Link className="cab-ed" href={`/property/${o.slug}`}>{t("my_view")}</Link>}
                   <Link className="cab-ed" href={`/my/edit/${o.id}`}>{t("cab_edit")}</Link>
+                  <ListingOwnerActions id={o.id} title={o.title} status={o.status} onOff={onOff} onGone={onGone} />
                 </div>
               </div>
             ))}
@@ -204,4 +209,74 @@ function timeAgo(iso, t) {
   const h = Math.floor(min / 60);
   if (h < 24) return `${h} ${t("cab_hour")}`;
   return `${Math.floor(h / 24)} ${t("cab_day")}`;
+}
+
+// ───────── П.9 (T-20261129-06): «Сдана / продана» и «Удалить» прямо на карточке объекта ─────────
+// Используется здесь и на странице /my/edit/<id>. Подтверждение своим окном (не window.confirm:
+// в установленном приложении на iPhone системное окно выглядит плохо).
+// «Сдана / продана» снимает с публикации (объявление НЕ удаляется), «Удалить» идёт через /api/my-listing.
+const LO_BTN = { borderRadius: 9, padding: "9px 14px", fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", background: "#fff" };
+const LO_OFF = { ...LO_BTN, border: "1px solid var(--gold, #C9A24B)", color: "var(--navy, #01274B)" };
+const LO_DEL = { ...LO_BTN, border: "1px solid #e3b9b9", color: "#9a2b2b" };
+const LO_BACK = { position: "fixed", inset: 0, zIndex: 1000, background: "rgba(1,39,75,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px 16px calc(16px + env(safe-area-inset-bottom))" };
+const LO_BOX = { background: "#fff", borderRadius: 14, padding: 20, width: "100%", maxWidth: 400, boxShadow: "0 12px 40px rgba(0,0,0,.25)" };
+
+export function ListingOwnerActions({ id, title, status, page = false, onOff, onGone }) {
+  const { t } = useLang();
+  const [dlg, setDlg] = useState(null); // "off" | "del"
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [isOff, setIsOff] = useState(status === "rejected");
+  const [gone, setGone] = useState(false);
+
+  useEffect(() => {
+    if (!dlg) return;
+    const onKey = (e) => { if (e.key === "Escape" && !busy) setDlg(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dlg, busy]);
+
+  const open = (what) => { setErr(""); setDlg(what); };
+
+  async function run() {
+    const action = dlg === "del" ? "delete" : "unpublish";
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("/api/my-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) });
+      const j = await r.json();
+      if (j.ok) {
+        setDlg(null);
+        if (action === "delete") { setGone(true); if (onGone) onGone(id); if (page) window.location.href = "/my/objects"; }
+        else { setIsOff(true); if (onOff) onOff(id); }
+      } else setErr(t("cab_err"));
+    } catch { setErr(t("my_neterr")); }
+    setBusy(false);
+  }
+
+  if (gone) return null;
+  return (
+    <>
+      {isOff
+        ? (page ? <span style={{ fontSize: 13, color: "var(--ink-soft, #5b6470)", alignSelf: "center" }}>✓ {t("lo_off_done")}</span> : null)
+        : <button type="button" style={LO_OFF} onClick={() => open("off")}>{t("lo_off_btn")}</button>}
+      <button type="button" style={LO_DEL} onClick={() => open("del")}>{t("lo_del_btn")}</button>
+      {dlg && (
+        <div style={LO_BACK} role="dialog" aria-modal="true" onClick={(e) => { if (e.target === e.currentTarget && !busy) setDlg(null); }}>
+          <div style={LO_BOX}>
+            <h3 style={{ color: "var(--navy, #01274B)", margin: "0 0 8px", fontSize: 18 }}>{t(dlg === "del" ? "lo_del_h" : "lo_off_h")}</h3>
+            {title ? <div style={{ fontWeight: 600, marginBottom: 6 }}>{title}</div> : null}
+            <p style={{ color: "var(--ink-soft, #5b6470)", fontSize: 14, lineHeight: 1.5, margin: "0 0 14px" }}>{t(dlg === "del" ? "lo_del_p" : "lo_off_p")}</p>
+            {err ? <div style={{ color: "#9a2b2b", fontSize: 13, marginBottom: 10 }}>{err}</div> : null}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button type="button" style={{ ...LO_BTN, border: "1px solid var(--line, #E6E1D6)", color: "var(--navy, #01274B)" }} disabled={busy} onClick={() => setDlg(null)}>{t("lo_cancel")}</button>
+              <button type="button" disabled={busy} onClick={run}
+                style={{ ...LO_BTN, border: 0, color: "#fff", background: dlg === "del" ? "#9a2b2b" : "var(--navy, #01274B)", opacity: busy ? 0.6 : 1 }}>
+                {busy ? "…" : t(dlg === "del" ? "lo_del_do" : "lo_off_do")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
