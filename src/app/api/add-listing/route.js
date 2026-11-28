@@ -5,6 +5,7 @@ import { normDeal, normType, perFor } from "@/lib/classify";
 import { assessCoords } from "@/lib/geo";
 import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModeration";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
+import { pushStaff, pushMsg } from "@/lib/push";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -187,5 +188,7 @@ export async function POST(req) {
     if (authorRows.length) kb.inline_keyboard = [...kb.inline_keyboard, ...authorRows];
     await tg("sendMessage", { chat_id: ADMIN, text: summary, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb });
   }
+  // Приложение админки (T-20261129-06): новое объявление ждёт модерации → уведомление сотрудникам с правом «Модерация».
+  if (!canMod && row.status === "pending") await pushStaff("moderate", pushMsg.moderation({ id: ins.id, building_name: row.building_name, price: row.price }));
   return Response.json({ ok: true, status: row.status });
 }

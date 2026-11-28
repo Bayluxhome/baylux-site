@@ -2,6 +2,15 @@ import { cookies } from "next/headers";
 import { verifySession, isAdmin, isSuperAdmin, can } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import AdminMenu from "@/components/AdminMenu";
+import AdminApp from "@/components/AdminApp";
+
+// Приложение админки (T-20261129-06): манифест и мета-теги Apple подключены только к /admin/*,
+// сайт для посетителей не затронут. Значок на iPhone — общий src/app/apple-icon.png.
+export const metadata = {
+  manifest: "/admin.webmanifest",
+  appleWebApp: { capable: true, title: "Baylux", statusBarStyle: "default" },
+};
+export const viewport = { themeColor: "#01274B", viewportFit: "cover" };
 
 // Общий каркас админки (T-20261128-02): меню в строки РАБОТА / АДМИНКА над каждой страницей /admin/*.
 // Права для меню считает сервер; сами страницы проверяют доступ независимо.
@@ -29,6 +38,7 @@ export default async function AdminLayout({ children }) {
   return (
     <>
       <AdminMenu flags={flags} leadsNew={leadsNew} />
+      <AdminApp />
       {children}
     </>
   );

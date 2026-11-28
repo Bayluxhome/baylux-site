@@ -11,6 +11,7 @@
 import { supa } from "@/lib/supabase";
 import { SITE_URL, ADMIN_EMAILS } from "@/config";
 import { slugify, cleanAddress } from "@/data/sheet";
+import { pushStaff, pushMsg } from "@/lib/push";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT = process.env.TELEGRAM_CHAT_ID;
@@ -111,6 +112,10 @@ export async function deliverLead(lead, listing) {
   const errors = [];
   let delivered = 0;
   const patch = { notify_attempts: (lead.notify_attempts || 0) + 1 };
+
+  // 0) приложение админки (T-20261129-06): уведомление сотрудникам с правом «Заявки» — один раз,
+  //    при первой попытке доставки. Нет ключей или подписок — ничего не происходит; ошибок не бросает.
+  if (!lead.notified_at && !(lead.notify_attempts > 0)) await pushStaff("leads", pushMsg.lead(lead));
 
   // 1) служебные получатели
   if (!lead.notified_at) {

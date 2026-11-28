@@ -1,0 +1,19 @@
+{
+  "id": "/admin",
+  "name": "Baylux Админка",
+  "short_name": "Baylux",
+  "description": "Baylux Home: заявки, календарь, показы, Мой день",
+  "lang": "ru",
+  "start_url": "/ru/admin/day",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#01274B",
+  "background_color": "#01274B",
+  "icons": [
+    { "src": "/admin-app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-app/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/admin-app/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
