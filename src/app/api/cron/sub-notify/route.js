@@ -34,7 +34,10 @@ async function run(req) {
     if (!byCron) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
     if (String(process.env.SUB_NOTIFY || "").toLowerCase() !== "on") return Response.json({ ok: true, skipped: "off" });
   }
-  const { data: subs, error: e1 } = await supa.from("chat_subscriptions").select("id,chat_id,query,lang,consent_at,created_at,active").eq("active", true).not("chat_id", "is", null).limit(1000);
+  // paused_until — колонка из sql/047 (пауза на 2 недели); пока её нет, читаем без неё.
+  const subQ = (cols) => supa.from("chat_subscriptions").select(cols).eq("active", true).not("chat_id", "is", null).limit(1000);
+  let { data: subs, error: e1 } = await subQ("id,chat_id,query,lang,consent_at,created_at,active,paused_until");
+  if (e1) ({ data: subs, error: e1 } = await subQ("id,chat_id,query,lang,consent_at,created_at,active"));
   if (e1) return Response.json({ ok: false, error: "no_subscriptions_table" });
   if (!subs || !subs.length) return Response.json({ ok: true, subs: 0 });
   const chats = [...new Set(subs.map((s) => s.chat_id))];
@@ -50,10 +53,11 @@ async function run(req) {
   if (meta.ok === false || meta.local) return Response.json({ ok: false, error: "catalog_unavailable" });
   const out = await runNotify({
     subs, sent: sent || [], units: units.map(stripPrivate), okIds, rate: await getUsdGel(), siteUrl: SITE_URL, dry,
-    sendText: async (chat, html) => (await tg("sendMessage", { chat_id: chat, text: html, parse_mode: "HTML", disable_web_page_preview: true })).ok === true,
-    sendOne: async (chat, { photo, html }) => {
-      if (photo) { const r = await tg("sendPhoto", { chat_id: chat, photo, caption: html.slice(0, 1000), parse_mode: "HTML" }); if (r.ok) return true; }
-      return (await tg("sendMessage", { chat_id: chat, text: html, parse_mode: "HTML" })).ok === true;
+    sendText: async (chat, html, kb) => (await tg("sendMessage", { chat_id: chat, text: html, parse_mode: "HTML", disable_web_page_preview: true, ...(kb ? { reply_markup: kb } : {}) })).ok === true,
+    sendOne: async (chat, { photo, html, kb }) => {
+      const rm = kb ? { reply_markup: kb } : {};
+      if (photo) { const r = await tg("sendPhoto", { chat_id: chat, photo, caption: html.slice(0, 1000), parse_mode: "HTML", ...rm }); if (r.ok) return true; }
+      return (await tg("sendMessage", { chat_id: chat, text: html, parse_mode: "HTML", ...rm })).ok === true;
     },
     mark: async (list) => { const { error } = await supa.from("chat_sub_sent").upsert(list, { onConflict: "chat_id,listing_id", ignoreDuplicates: true }); if (error) console.error("sub-notify mark:", error.message); },
   });

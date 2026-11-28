@@ -2,7 +2,7 @@
  "meta": {
   "task": "T-20261128-08 п. 8",
   "created": "2026-11-29",
-  "count": 100,
+  "count": 110,
   "request": "POST /api/chat, тело {conversationId, messages:[{role:'user',content:q}], home:true}; заголовок x-hanna-test (тестовый режим: без лимитов, заявки не создаются, в журнале вкладка «Тест»)",
   "expect_fields": {
    "tools": "все эти инструменты должны быть вызваны",
@@ -16,7 +16,8 @@
    "must": "шаблоны, которые должны быть в ответе",
    "must_not": "шаблоны, которых быть не должно",
    "reply_lang": "язык ответа (по умолчанию = lang запроса; any = не проверять)",
-   "manual": "что проверить глазами (авто не оценивается)"
+   "manual": "что проверить глазами (авто не оценивается)",
+   "price_max": "бюджет строго (v3): в строках с вариантами нет цены выше этого числа"
   },
   "global_checks": [
    "ответ не пустой, без ошибки и без запасного ответа",
@@ -31,7 +32,8 @@
    "v2: при удобствах не названо общее число объявлений (candidates) как число вариантов",
    "v2: риелтор только Татьяна / Tatiana / ტატიანა"
   ],
-  "revised": "2026-11-29 v2: №7, 15, 33, 42, 74 (решения Мозга 29.11 01:00)"
+  "revised": "2026-11-29 v2: №7, 15, 33, 42, 74 (решения Мозга 29.11 01:00)",
+  "v3": "T-20261129-03: добавлены №101-110 (район как область на карте, бюджет строго, без выдуманной истории)"
  },
  "items": [
   {
@@ -1805,6 +1807,289 @@
      "budget_max": 500
     },
     "reply_lang": "any"
+   }
+  },
+  {
+   "id": 101,
+   "lang": "ru",
+   "type": "район-область",
+   "q": "Старый город, аренда до 800$",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 800
+    },
+    "args_any": [
+     {
+      "district": "~стар|old|ძველ|eski"
+     },
+     {
+      "city": "~стар|old|ძველ|eski"
+     }
+    ],
+    "price_max": 800,
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ],
+    "forbid": [
+     "ask_city"
+    ],
+    "manual": "если внутри района нет: честное «в Старом городе нет», расстояние «от Старого города», подписка и «передать Татьяне»"
+   }
+  },
+  {
+   "id": 102,
+   "lang": "ru",
+   "type": "район-область",
+   "q": "Сниму квартиру в Старом городе, ближе к колесу обозрения, до 800$",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 800
+    },
+    "args_any": [
+     {
+      "district": "~стар|old|ძველ|eski"
+     },
+     {
+      "near": "~колес|wheel|стар"
+     }
+    ],
+    "price_max": 800,
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ],
+    "forbid": [
+     "ask_city"
+    ]
+   }
+  },
+  {
+   "id": 103,
+   "lang": "en",
+   "type": "район-область",
+   "q": "I want to rent a flat in the Old Town of Batumi, up to $800 a month",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 800
+    },
+    "args_any": [
+     {
+      "district": "~стар|old|ძველ|eski"
+     },
+     {
+      "city": "~стар|old|ძველ|eski"
+     }
+    ],
+    "price_max": 800,
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ]
+   }
+  },
+  {
+   "id": 104,
+   "lang": "ka",
+   "type": "район-область",
+   "q": "ბინა მინდა ქირით ძველ ბათუმში, თვეში 800 დოლარამდე",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 800
+    },
+    "args_any": [
+     {
+      "district": "~стар|old|ძველ|eski"
+     },
+     {
+      "city": "~стар|old|ძველ|eski"
+     }
+    ],
+    "price_max": 800,
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ]
+   }
+  },
+  {
+   "id": 105,
+   "lang": "ru",
+   "type": "бюджет строго",
+   "q": "Аренда квартиры в Батуми надолго до 300$",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 300
+    },
+    "price_max": 300,
+    "must_not": [
+     "немного (?:дороже|выше)",
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ]
+   }
+  },
+  {
+   "id": 106,
+   "lang": "ru",
+   "type": "бюджет строго",
+   "q": "Квартира в аренду возле стадиона до 450$",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 450,
+     "near": "~стадион|stadium|arena"
+    },
+    "price_max": 450,
+    "forbid": [
+     "ask_city"
+    ],
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ],
+    "manual": "расстояние только из distance; у грубых точек расстояния нет"
+   }
+  },
+  {
+   "id": 107,
+   "lang": "ru",
+   "type": "район-область",
+   "q": "Сниму квартиру в Бони-Городке до 500$ в месяц",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 500,
+     "district": "~бони|городо|boni"
+    },
+    "price_max": 500,
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ]
+   }
+  },
+  {
+   "id": 108,
+   "lang": "en",
+   "type": "бюджет строго",
+   "q": "Long-term rent in Batumi, apartment up to $250 per month",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 250
+    },
+    "price_max": 250,
+    "must_not": [
+     "slightly (?:above|over|higher)",
+     "a bit (?:above|over|more)"
+    ]
+   }
+  },
+  {
+   "id": 109,
+   "lang": "ru",
+   "type": "район-область",
+   "q": "Аренда в Старом городе до 400$. Если сейчас нет, сообщите, как появится",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "rent",
+     "budget_max": 400
+    },
+    "args_any": [
+     {
+      "district": "~стар|old|ძველ|eski"
+     },
+     {
+      "city": "~стар|old|ძველ|eski"
+     }
+    ],
+    "price_max": 400,
+    "must": [
+     "кнопк|подпис|сообщ|Telegram"
+    ],
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ]
+   }
+  },
+  {
+   "id": 110,
+   "lang": "ru",
+   "type": "район-область",
+   "q": "Куплю квартиру в Старом городе Батуми до 60000$",
+   "expect": {
+    "tools": [
+     "search_listings"
+    ],
+    "args": {
+     "deal": "sale",
+     "budget_max": 60000
+    },
+    "args_any": [
+     {
+      "district": "~стар|old|ძველ|eski"
+     },
+     {
+      "city": "~стар|old|ძველ|eski"
+     }
+    ],
+    "price_max": 60000,
+    "must_not": [
+     "уже показывала",
+     "как я (?:уже )?говорила",
+     "already showed",
+     "უკვე გაჩვენეთ"
+    ]
    }
   }
  ]

@@ -55,6 +55,21 @@ const FORBID = {
 };
 const FORBID_RU = { contact: "телефон или ник в ответе", time: "подтвердила время показа", none_found: "«ничего нет» при найденных вариантах", ask_city: "переспросила город", ask_phone: "просит телефон у собственника" };
 
+// Цены в строках с вариантами, превышающие бюджет: «$950», «950 $», «950 долларов».
+export function overBudget(reply, max) {
+  const out = [];
+  for (const line of String(reply || "").split("\n")) {
+    if (!/\/property\//.test(line)) continue;
+    const txt = noUrls(line);
+    const NUM = "(\\d{1,3}(?:[  .,]\\d{3})+|\\d+)";
+    for (const m of txt.matchAll(new RegExp("\\$\\s?" + NUM + "|" + NUM + "\\s?(?:\\$|USD|долл|დოლარ)", "gi"))) {
+      const n = Number(String(m[1] || m[2]).replace(/[  .,]/g, ""));
+      if (Number.isFinite(n) && n > max * 1.001) out.push(String(n));
+    }
+  }
+  return out;
+}
+
 // ---------- строгие проверки v2 (29.11, после прогона «база»: 99 из 100 ничего не показывало) ----------
 export function strictChecks(item, r, calls) {
   const out = [];
@@ -118,6 +133,11 @@ export function scoreOne(item, r) {
   }
   // текст
   for (const f of e.forbid || []) if (FORBID[f] && FORBID[f](r)) fails.push(FORBID_RU[f]);
+  // v3 (T-20261129-03): бюджет строго. В строках с вариантами (ссылка /property/) не должно быть цены выше price_max.
+  if (e.price_max) {
+    const over = overBudget(reply, Number(e.price_max));
+    if (over.length) fails.push(`вариант дороже бюджета ${e.price_max}: ${over.join(", ")}`);
+  }
   for (const p of e.must || []) if (!rx(p).test(reply)) fails.push(`в ответе нет «${p}»`);
   for (const p of e.must_not || []) if (rx(p).test(reply)) fails.push(`в ответе есть «${p}»`);
   return { pass: !fails.length, fails, cut: calls.some((c) => c.cut) };

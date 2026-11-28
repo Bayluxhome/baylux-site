@@ -14,7 +14,7 @@ import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModer
 import { getOwnUnits } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
 import { getUsdGel } from "@/lib/rate";
-import { parseStart, isStop, handleSubscribeStart, handleStop } from "@/lib/chat/subscribe";
+import { parseStart, isStop, handleSubscribeStart, handleStop, handleSubCallback, isSubsList, handleSubsList } from "@/lib/chat/subscribe";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { storePhoto } from "@/lib/photoStore";
 import { PHONE_START, startPhoneLogin, handleOwnerMessage, handleOwnerCallback } from "@/lib/ownerBot";
@@ -501,6 +501,11 @@ async function onMessage(msg) {
   const text = (msg.text || "").trim();
 
   // Подписка на подборки из чата Hanna (T-20261118-02): «/start s_<token>» и «/stop». Только личный чат.
+  // «/podpiski»: список подписок с кнопками «Пауза / Остановить / Возобновить» (T-20261129-03).
+  if (isSubsList(text) && msg.chat?.type === "private") {
+    try { await handleSubsList({ db: supa, tg }, msg); } catch (e) { console.error("tg subs list:", e?.message); }
+    return;
+  }
   const subToken = parseStart(text);
   if ((subToken || isStop(text)) && msg.chat?.type === "private") {
     const deps = {
@@ -691,6 +696,8 @@ async function onMessage(msg) {
 
 async function onCallback(cb) {
   // Ответы собственника на вопрос «Объявление актуально?» (кнопки ay/ar/as/ao/ab/an/ad).
+  // Кнопки подписчика в рассылке: пауза на 2 недели / нашёл квартиру, остановить / возобновить (sp, ss, sr).
+  try { if (await handleSubCallback({ db: supa, tg }, cb)) return; } catch (e) { console.error("tg sub callback:", e?.message); return; }
   if (await handleOwnerCallback(ownerDeps(), cb)) return;
   const [action, id] = (cb.data || "").split(":");
   if (!id) return;
@@ -809,6 +816,7 @@ export async function GET(req) {
       { command: "start", description: "🏠 Меню / Menu / მენიუ" },
       { command: "add", description: "➕ Добавить / Add / დამატება" },
       { command: "my", description: "📋 Мои / My / ჩემი" },
+      { command: "podpiski", description: "🔔 Подписки / Subscriptions / გამოწერები" },
       { command: "cancel", description: "Отмена / Cancel / გაუქმება" },
     ] });
     await tg("setChatMenuButton", { menu_button: { type: "commands" } });

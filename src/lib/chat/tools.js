@@ -4,7 +4,7 @@
 //   create_lead       — заявка тем же путём, что /api/lead: запись в leads → deliverLead (Telegram).
 //   telegram_subscribe — подписка на подборки в Telegram (lib/chat/subscribe.js), кнопка с deep link в виджете.
 import { canonAmenity } from "@/lib/amenities";
-import { supa } from "@/lib/supabase";
+import { supa, fetchAll } from "@/lib/supabase";
 import { getUnitsForSearch, invalidateBuildingsIfBad } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
 import { newToken, itemSnapshot } from "@/lib/collections";
@@ -13,6 +13,7 @@ import { getUsdGel } from "@/lib/rate";
 import { SITE_URL } from "@/config";
 import { searchUnits, normCity } from "./search";
 import { findLandmark } from "@/data/landmarks";
+import { districtByKey } from "@/data/districts";
 import { geocodeInCity } from "@/lib/geocode";
 import { createSubscription } from "./subscribe";
 import { searchComplexes } from "./newbuild";
@@ -36,6 +37,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let cat = { at: 0, list: null, p: null };
 class CatalogUnavailable extends Error {}
 
+// Привязка объявлений к домам (таблица listing_geo, T-20261129-02): расстояния Tati считает от центра дома.
+// Привязка действует, пока точку объявления не меняли (как на карте, api/map-points). rough = дом не найден:
+// расстояние по такому объявлению клиенту не называется. Нет таблицы или сбой → работаем по точкам объявлений.
+async function withGeo(list) {
+  let geo = [];
+  try { geo = await fetchAll("listing_geo", "listing_id, lat, lng, src_lat, src_lng, rough"); } catch { return list; }
+  if (!Array.isArray(geo) || !geo.length) return list;
+  const by = new Map(geo.map((g) => [String(g.listing_id), g]));
+  const same = (a, b) => typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 3e-5;
+  return list.map((u) => {
+    const g = by.get(String(u.id));
+    if (!g) return u;
+    const la = u.lat != null ? u.lat : u.building?.lat, ln = u.lng != null ? u.lng : u.building?.lng;
+    if (!same(g.src_lat, la) || !same(g.src_lng, ln)) return u;
+    if (g.rough) return { ...u, geo: { rough: true } };
+    return typeof g.lat === "number" && typeof g.lng === "number" ? { ...u, geo: { lat: g.lat, lng: g.lng, rough: false } } : u;
+  });
+}
+
 async function loadCatalog() {
   let why = "";
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -44,7 +64,7 @@ async function loadCatalog() {
       const { units, all, meta } = await getUnitsForSearch();
       if (meta.ok !== false && !meta.local && (all ?? units.length) >= MIN_UNITS) {
         // getUnitsForSearch уже очищена; stripPrivate ещё раз — страховка, если выдачу когда-то поменяют.
-        const list = units.map(stripPrivate);
+        const list = await withGeo(units.map(stripPrivate));
         // Снимок «stale» (последний полный, Supabase сейчас не отвечает) — проверим снова через минуту.
         cat = { at: meta.stale ? Date.now() - CAT_TTL + 60e3 : Date.now(), list, p: null, stale: !!meta.stale };
         return cat;
@@ -125,8 +145,24 @@ export async function runSearch(input, ctx) {
   // Каталог по ссылке показывает больше (там ещё свежий парсинг), поэтому «Смотреть все N» с числом не обещаем.
   if (res && typeof res === "object") res.catalog_exact = false;
   if (roomsNote) res.rooms_note = roomsNote;
-  res.items = res.items.map((c) => ({ ...c, url: SITE_URL + c.url }));
+  // Что уже показывали в ЭТОМ диалоге (ссылки /property/… в прошлых ответах Tati, собирает api/chat/route.js):
+  // только по этой отметке можно говорить «уже показывала» (ошибка 29.11 01:46: выдуманная история).
+  const seen = ctx.seenSlugs;
+  res.items = res.items.map((c) => {
+    const slug = String(c.url || "").split("/property/")[1] || "";
+    return { ...c, ...(seen && seen.has(slug) ? { shown_before: true } : {}), url: SITE_URL + c.url };
+  });
   if (res.catalog_url) res.catalog_url = SITE_URL + res.catalog_url;
+  // В районе пусто (или нашлось только рядом): сразу готовим кнопку подписки на этот район и бюджет,
+  // чтобы «Сообщить, как появится» было одним нажатием. В тестовом режиме в базу не пишем.
+  if (res.district && res.district.in_district === 0 && !ctx.subscribeUrl && (await subscriptionsAvailable())) {
+    if (ctx.test) res.subscribe_button = true;
+    else {
+      const zn = districtByKey(res.district.key);
+      const sub = await createSubscription(supa, { city: "Батуми", deal: input.deal, type: input.type, rooms: input.rooms, budget_min: input.budget_min, budget_max: input.budget_max, currency: input.currency, district: zn ? zn.ru : res.district.name }, ctx).catch(() => null);
+      if (sub && sub.ok) { res.subscribe_button = true; ctx.flags?.push("sub:auto_district"); }
+    }
+  }
   // id найденных объектов запоминаем: подборку можно собрать только из того, что реально показали.
   res.items.forEach((c) => ctx.shownIds.add(c.id));
   // Фото для карточек в чате на главной (T-20261128-06): модели не отдаём, только в ответ API.

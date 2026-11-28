@@ -190,7 +190,10 @@ export async function POST(req) {
     // home=true — чат на главной (TatiHome): умеет показывать карточки объектов и карточку объявления собственника.
     const home = body.home === true;
     const extra = home ? (MODE_HINT[body.mode] || "") : "";
-    const ctx = { shownIds: new Set(), allowAnyPublished: true, leadCreated: false, lang, subscribeUrl: null, test, userText, flags: [], cardImg: home ? new Map() : null, ownerDraft: null };
+    // Объекты, которые Tati уже показывала в этом диалоге: ссылки из её прошлых ответов (история приходит от клиента).
+    const seenSlugs = new Set();
+    for (const m of history) if (m.role === "assistant") for (const x of String(m.content).matchAll(/\/property\/([^/?#\s)]+)/g)) seenSlugs.add(x[1].replace(/[.,;:!]+$/, ""));
+    const ctx = { seenSlugs, shownIds: new Set(), allowAnyPublished: true, leadCreated: false, lang, subscribeUrl: null, test, userText, flags: [], cardImg: home ? new Map() : null, ownerDraft: null };
     ctxRef = ctx;
     // Нет таблицы chat_subscriptions → инструмента подписки у модели нет, подписку не предлагает.
     let tools = (await subscriptionsAvailable()) ? TOOLS : TOOLS.filter((t) => t.name !== "telegram_subscribe");

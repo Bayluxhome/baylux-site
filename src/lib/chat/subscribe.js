@@ -65,7 +65,7 @@ export async function createSubscription(db, input, ctx = {}) {
 // ---------- Бот ----------
 const TXT = {
   ru: {
-    subscribed: "Вы подписались на подборки Baylux. Отписаться: /stop",
+    subscribed: "Вы подписались на подборки Baylux. Мои подписки, пауза и остановка: /podpiski. Отписаться от всего: /stop",
     channel: "Новые объявления собственников и наши объекты выходят в канале:",
     first: "Подборка по вашему запросу:",
     none: "Сейчас точных совпадений нет. Как только появятся подходящие варианты, пришлю их сюда.",
@@ -75,7 +75,7 @@ const TXT = {
     bad: "Ссылка на подписку устарела или уже использована. Откройте чат на сайте bayluxhome.com и нажмите кнопку ещё раз.",
   },
   en: {
-    subscribed: "You have subscribed to Baylux selections. Unsubscribe: /stop",
+    subscribed: "You have subscribed to Baylux selections. My subscriptions, pause and stop: /podpiski. Unsubscribe from everything: /stop",
     channel: "New listings from owners and our own properties are posted in the channel:",
     first: "Selection for your request:",
     none: "No exact matches right now. As soon as suitable options appear, I will send them here.",
@@ -85,7 +85,7 @@ const TXT = {
     bad: "This subscription link has expired or was already used. Open the chat on bayluxhome.com and tap the button again.",
   },
   ka: {
-    subscribed: "თქვენ გამოიწერეთ Baylux-ის შერჩევები. გამოწერის გაუქმება: /stop",
+    subscribed: "თქვენ გამოიწერეთ Baylux-ის შერჩევები. ჩემი გამოწერები, პაუზა და გაჩერება: /podpiski. ყველაფრის გაუქმება: /stop",
     channel: "მესაკუთრეების ახალი განცხადებები და ჩვენი ობიექტები ქვეყნდება არხზე:",
     first: "შერჩევა თქვენი მოთხოვნით:",
     none: "ზუსტი შესაბამისობა ახლა არ არის. შესაფერისი ვარიანტების გამოჩენისთანავე აქ გამოგიგზავნით.",
@@ -158,6 +158,118 @@ export async function handleStop(deps, msg) {
   const lang = data?.[0]?.lang || guessTgLang(msg);
   await send(chat, esc(data?.length ? L(lang).stopped : L(lang).not_sub));
   return { ok: true, stopped: data?.length || 0 };
+}
+
+// ---------- Управление подпиской: кнопки в рассылке и команда /podpiski (T-20261129-03 п. 6) ----------
+// Кнопки под каждым сообщением рассылки: sp:<id> пауза на 2 недели, ss:<id> «нашёл квартиру» = выключить ЭТУ
+// подписку (бот, канал и другие подписки остаются), sr:<id> возобновить, «Изменить запрос» = ссылка на чат Tati.
+export const PAUSE_DAYS = 14;
+const MT = {
+  ru: { pause: "⏸ Пауза на 2 недели", stop: "✅ Нашёл квартиру, остановить", change: "Изменить запрос", resume: "▶️ Возобновить",
+    paused: (d) => `Пауза до ${d}. По этому запросу писать не буду, потом продолжу. Возобновить раньше: /podpiski`,
+    stopped: "Поздравляю! Эту подписку остановила, сообщений по ней больше не будет. Бот и канал остаются с вами. Новый запрос можно оставить Tati на сайте bayluxhome.com",
+    resumed: "Подписка снова работает: пришлю новые варианты, как появятся.",
+    nopause: "Пауза скоро заработает. Пока можно остановить подписку кнопкой «Нашёл квартиру» и включить её снова в /podpiski.",
+    foreign: "Это не ваша подписка.", done: "Готово",
+    list: "Ваши подписки на подборки:", none: "Активных подписок нет. Оставьте запрос Tati на сайте bayluxhome.com и нажмите «Получать подборки в Telegram».",
+    st_on: "работает", st_pause: (d) => `пауза до ${d}`, st_off: "остановлена",
+    deal: { rent: "Аренда", sale: "Покупка", daily: "Посуточно" }, upto: "до", from: "от", rooms: "комн.", studio: "студия", near: "рядом:", any: "Любой запрос" },
+  en: { pause: "⏸ Pause for 2 weeks", stop: "✅ Found a flat, stop", change: "Change request", resume: "▶️ Resume",
+    paused: (d) => `Paused until ${d}. I will not write about this request and will continue afterwards. Resume earlier: /podpiski`,
+    stopped: "Congratulations! This subscription is stopped, no more messages for it. The bot and the channel stay with you. You can leave a new request to Tati on bayluxhome.com",
+    resumed: "The subscription is active again: I will send new options as they appear.",
+    nopause: "Pause will be available soon. For now you can stop the subscription and turn it on again in /podpiski.",
+    foreign: "This is not your subscription.", done: "Done",
+    list: "Your selection subscriptions:", none: "No active subscriptions. Leave a request to Tati on bayluxhome.com and tap “Get selections in Telegram”.",
+    st_on: "active", st_pause: (d) => `paused until ${d}`, st_off: "stopped",
+    deal: { rent: "Rent", sale: "Purchase", daily: "Daily rent" }, upto: "up to", from: "from", rooms: "rooms", studio: "studio", near: "near:", any: "Any request" },
+  ka: { pause: "⏸ პაუზა 2 კვირით", stop: "✅ ბინა ვიპოვე, გაჩერება", change: "მოთხოვნის შეცვლა", resume: "▶️ განახლება",
+    paused: (d) => `პაუზა ${d}-მდე. ამ მოთხოვნით არ მოგწერთ, შემდეგ გავაგრძელებ. უფრო ადრე განახლება: /podpiski`,
+    stopped: "გილოცავთ! ეს გამოწერა გაჩერებულია, შეტყობინებები აღარ მოვა. ბოტი და არხი თქვენთან რჩება. ახალი მოთხოვნა შეგიძლიათ დაუტოვოთ Tati-ს საიტზე bayluxhome.com",
+    resumed: "გამოწერა ისევ მუშაობს: ახალ ვარიანტებს გამოგიგზავნით.",
+    nopause: "პაუზა მალე ამუშავდება. ახლა შეგიძლიათ გამოწერის გაჩერება და ხელახლა ჩართვა: /podpiski",
+    foreign: "ეს თქვენი გამოწერა არ არის.", done: "მზადაა",
+    list: "თქვენი გამოწერები:", none: "აქტიური გამოწერა არ გაქვთ. დაუტოვეთ მოთხოვნა Tati-ს საიტზე bayluxhome.com და დააჭირეთ ღილაკს „შერჩევების მიღება Telegram-ში“.",
+    st_on: "მუშაობს", st_pause: (d) => `პაუზა ${d}-მდე`, st_off: "გაჩერებულია",
+    deal: { rent: "ქირავდება", sale: "ყიდვა", daily: "დღიურად" }, upto: "მდე:", from: "დან:", rooms: "ოთახი", studio: "სტუდიო", near: "ახლოს:", any: "ნებისმიერი მოთხოვნა" },
+};
+const M = (lang) => MT[LANGS.includes(lang) ? lang : "ru"];
+const fmtDay = (d) => { const x = new Date(new Date(d).getTime() + 4 * 3600e3); return `${String(x.getUTCDate()).padStart(2, "0")}.${String(x.getUTCMonth() + 1).padStart(2, "0")}.${x.getUTCFullYear()}`; };
+const isPaused = (sub, now) => !!sub.paused_until && new Date(sub.paused_until).getTime() > now.getTime();
+
+/** Кнопки под сообщением рассылки. siteUrl — для «Изменить запрос» (чат Tati на главной). */
+export function subKeyboard(subId, lang, siteUrl) {
+  const t = M(lang);
+  const rows = [[{ text: t.pause, callback_data: `sp:${subId}` }], [{ text: t.stop, callback_data: `ss:${subId}` }]];
+  if (siteUrl) rows.push([{ text: t.change, url: `${siteUrl}/${LANGS.includes(lang) && lang !== "ru" ? lang : ""}` }]);
+  return { inline_keyboard: rows };
+}
+/** Запрос подписки одной строкой: «Аренда · Батуми · Старый город · до $800 · 2 комн.» */
+export function subLabel(query, lang) {
+  const t = M(lang), q = query || {};
+  const cur = String(q.currency || "").toUpperCase() === "GEL" ? "₾" : "$";
+  const parts = [t.deal[q.deal] || "", q.city || "", q.district || "", q.near ? `${t.near} ${q.near}` : "",
+    q.rooms != null && q.rooms !== "" ? (Number(q.rooms) === 0 ? t.studio : `${q.rooms} ${t.rooms}`) : "",
+    q.budget_min ? `${t.from} ${cur}${q.budget_min}` : "", q.budget_max ? `${t.upto} ${cur}${q.budget_max}` : ""].filter(Boolean);
+  return parts.join(" · ") || t.any;
+}
+
+/** Нажатие кнопки sp / ss / sr. true — обработано здесь. deps: { db, tg(method, body), now? } */
+export async function handleSubCallback(deps, cb) {
+  const m = String(cb?.data || "").match(/^(sp|ss|sr):(\d{1,12})$/);
+  if (!m) return false;
+  const { db, tg } = deps;
+  const [, act, id] = m;
+  const chat = cb.message?.chat?.id ?? cb.from?.id;
+  const now = deps.now ? deps.now() : new Date();
+  const { data: sub } = await db.from("chat_subscriptions").select("*").eq("id", Number(id)).maybeSingle();
+  const t = M(sub?.lang || guessTgLang({ from: cb.from }));
+  if (!sub || String(sub.chat_id) !== String(cb.from?.id)) {
+    await tg("answerCallbackQuery", { callback_query_id: cb.id, text: t.foreign, show_alert: true });
+    return true;
+  }
+  let text = "";
+  if (act === "sp") {
+    const until = new Date(now.getTime() + PAUSE_DAYS * 864e5);
+    const { error } = await db.from("chat_subscriptions").update({ paused_until: until.toISOString() }).eq("id", sub.id);
+    text = error ? t.nopause : t.paused(fmtDay(until)); // нет колонки (sql/047 не выполнен) → честно говорим
+  } else if (act === "ss") {
+    await db.from("chat_subscriptions").update({ active: false, stopped_at: now.toISOString() }).eq("id", sub.id);
+    text = t.stopped;
+  } else {
+    const upd = { active: true, stopped_at: null };
+    const r = await db.from("chat_subscriptions").update({ ...upd, paused_until: null }).eq("id", sub.id);
+    if (r?.error) await db.from("chat_subscriptions").update(upd).eq("id", sub.id);
+    text = t.resumed;
+  }
+  await tg("answerCallbackQuery", { callback_query_id: cb.id, text: t.done });
+  await tg("sendMessage", { chat_id: chat, text: `${text}\n${subLabel(sub.query, sub.lang)}`, disable_web_page_preview: true });
+  return true;
+}
+
+export const isSubsList = (text) => /^\/(podpiski|subs|subscriptions)(?:@\w+)?$/i.test(String(text || "").trim());
+/** «/podpiski»: список подписок этого чата (работающие, на паузе и остановленные за 60 дней) с кнопками. */
+export async function handleSubsList(deps, msg) {
+  const { db, tg } = deps;
+  const chat = msg.chat?.id;
+  if (msg.chat?.type && msg.chat.type !== "private") return { ok: false, error: "not_private" };
+  const now = deps.now ? deps.now() : new Date();
+  const { data } = await db.from("chat_subscriptions").select("*").eq("chat_id", chat).order("created_at", { ascending: false }).limit(20);
+  const list = (data || []).filter((s) => s.active || (s.stopped_at && now - new Date(s.stopped_at) < 60 * 864e5)).slice(0, 8);
+  const lang = list[0]?.lang || guessTgLang(msg);
+  const t = M(lang);
+  if (!list.length) { await tg("sendMessage", { chat_id: chat, text: t.none, disable_web_page_preview: true }); return { ok: true, count: 0 }; }
+  await tg("sendMessage", { chat_id: chat, text: t.list });
+  for (const s of list) {
+    const tt = M(s.lang);
+    const paused = s.active && isPaused(s, now);
+    const state = !s.active ? tt.st_off : paused ? tt.st_pause(fmtDay(s.paused_until)) : tt.st_on;
+    const rows = !s.active || paused
+      ? [[{ text: tt.resume, callback_data: `sr:${s.id}` }], ...(s.active ? [[{ text: tt.stop, callback_data: `ss:${s.id}` }]] : [])]
+      : [[{ text: tt.pause, callback_data: `sp:${s.id}` }], [{ text: tt.stop, callback_data: `ss:${s.id}` }]];
+    await tg("sendMessage", { chat_id: chat, text: `${subLabel(s.query, s.lang)}\n${state}`, reply_markup: { inline_keyboard: rows }, disable_web_page_preview: true });
+  }
+  return { ok: true, count: list.length };
 }
 
 function guessTgLang(msg) {

@@ -8,6 +8,7 @@
 // deps: { subs, sent, units, okIds: Set<id> объявлений tier 3–4, rate, siteUrl, now, dry,
 //         sendOne(chatId, { photo, html }) → bool, sendText(chatId, html) → bool, mark(rows) }
 import { searchUnits } from "./search.js";
+import { subKeyboard } from "./subscribe.js";
 
 export const DAILY_MAX = 3;
 const DAY = 864e5, GE = 4 * 3600e3; // Грузия UTC+4, без перехода на летнее время
@@ -54,6 +55,8 @@ export async function runNotify(deps) {
   const people = new Set();
   for (const sub of deps.subs || []) {
     if (!sub.active || !sub.chat_id) continue;
+    // «Пауза на 2 недели» (кнопка в рассылке): молчим до даты; накопленное за паузу придёт после неё.
+    if (sub.paused_until && new Date(sub.paused_until).getTime() > new Date(now).getTime()) { out.paused = (out.paused || 0) + 1; continue; }
     out.subs++;
     const s = st(sub.chat_id);
     const pend = pendingFor(sub, deps.units, deps.okIds, s.ids, deps);
@@ -61,11 +64,12 @@ export async function runNotify(deps) {
     people.add(String(sub.chat_id));
     const t = T(sub.lang);
     const link = (c) => `${deps.siteUrl}${String(c.url || "").replace(/^https?:\/\/[^/]+/, "")}`;
+    const kb = subKeyboard(sub.id, sub.lang, deps.siteUrl); // ⏸ пауза / ✅ нашёл, остановить / изменить запрос
     const rows = (list, kind) => list.map((p) => ({ sub_id: sub.id, chat_id: sub.chat_id, listing_id: String(p.card.id), kind }));
     // Утро (09:00–09:59), сегодня этому человеку ещё не писали, накопилось больше одного → одна сводка.
     if (h === 9 && !s.todayAny && pend.length > 1) {
-      const html = [`<b>${esc(t.digest)}</b>`, "", ...pend.map((p, i) => `${i + 1}. ${cardLine(p.card, p.unit)}\n${link(p.card)}`), "", esc(t.stop)].join("\n");
-      const ok = deps.dry ? true : await deps.sendText(sub.chat_id, html);
+      const html = [`<b>${esc(t.digest)}</b>`, "", ...pend.map((p, i) => `${i + 1}. ${cardLine(p.card, p.unit)}\n${link(p.card)}`), ""].join("\n").trim();
+      const ok = deps.dry ? true : await deps.sendText(sub.chat_id, html, kb);
       if (!ok) { out.errors++; continue; }
       if (!deps.dry) await deps.mark(rows(pend, "digest"));
       pend.forEach((p) => s.ids.add(String(p.card.id)));
@@ -76,9 +80,9 @@ export async function runNotify(deps) {
     const now_ = pend.slice(0, left);
     out.held += pend.length - now_.length; // сверх лимита: уйдёт завтра утренней сводкой
     for (const p of now_) {
-      const html = [`<b>${esc(t.one)}</b>`, cardLine(p.card, p.unit), link(p.card), "", esc(t.stop)].join("\n");
+      const html = [`<b>${esc(t.one)}</b>`, cardLine(p.card, p.unit), link(p.card)].join("\n");
       const photo = /^https?:\/\//.test(String(p.unit?.img || p.unit?.unit_image || "")) ? (p.unit.img || p.unit.unit_image) : "";
-      const ok = deps.dry ? true : await deps.sendOne(sub.chat_id, { photo, html });
+      const ok = deps.dry ? true : await deps.sendOne(sub.chat_id, { photo, html, kb });
       if (!ok) { out.errors++; break; }
       if (!deps.dry) await deps.mark(rows([p], "one"));
       s.ids.add(String(p.card.id)); s.todayOne++; s.todayAny = true; out.one++;

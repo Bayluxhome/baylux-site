@@ -8,13 +8,23 @@
 // адрес через formatAddress (lib/address.js, без импортов): без смеси алфавитов в одном слове.
 import { formatAddress } from "../address.js";
 import { findLandmark, distanceM } from "../../data/landmarks.js";
+import { findDistrict, inPolygon, distToPolygonM } from "../../data/districts.js";
 
 // ── Поиск «возле ориентира» (T-20261128-08) ──
 // Точка объявления: своя, иначе точка дома. Нет координат → в поиске по расстоянию не участвует.
+// T-20261129-03: если объявление привязано к дому (u.geo из таблицы listing_geo, ставит lib/chat/tools.js),
+// расстояние считаем от центра дома. geo.rough = дом не найден, точка грубая: расстояние клиенту не называем.
 function unitPt(u) {
+  const g = u.geo;
+  if (g && !g.rough && typeof g.lat === "number" && typeof g.lng === "number") return { lat: g.lat, lng: g.lng };
   const lat = u.lat != null ? u.lat : u.building?.lat, lng = u.lng != null ? u.lng : u.building?.lng;
   return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : null;
 }
+const isRough = (u) => !!(u.geo && u.geo.rough);
+const ZONE_NEAR_M = 1000; // «рядом с районом»: не дальше километра от его границы
+const zoneName = (z, lang) => z[lang] || z.ru;
+const zoneIn = (z, lang) => z[lang + "_in"] || z.ru_in;
+const zoneFrom = (z, lang) => z[lang + "_from"] || z.ru_from;
 const NEAR_RADII = [800, 1500, 2500]; // шаги расширения радиуса, м
 const tierOf = (u) => u.tier || u.building?.tier || 1; // 4 наши, 3 собственники, 2 партнёры, 1 парсинг (data/source.js)
 // «≈700 м» / «≈1,4 км»
@@ -389,6 +399,19 @@ function filterUnits(units, q, rate) {
   if (a.area_max) list = list.filter((u) => (u.area || 0) > 0 && u.area <= Number(a.area_max));
   if (a.floor_min) list = list.filter((u) => { const f = floorNum(u); return f != null && f >= Number(a.floor_min); });
   if (a.floor_max) list = list.filter((u) => { const f = floorNum(u); return f != null && f <= Number(a.floor_max); });
+  // Район как область на карте (data/districts.js): точка объявления внутри контура. Объявление без координат
+  // подходит, только если район назван в его адресе. zoneNear: «рядом с районом», до ZONE_NEAR_M от границы,
+  // только объявления с точной точкой (грубые не участвуют: расстояние по ним назвать нельзя).
+  if (q.zone) {
+    const z = q.zone;
+    list = list.filter((u) => {
+      const p = unitPt(u);
+      if (q.zoneNear) { if (!p || isRough(u)) return false; const d = q.zoneDist(u); return d > 0 && d <= q.zoneNear; }
+      if (p) return inPolygon(p.lat, p.lng, z.p);
+      const hay = [u.building?.name, u.building?.name_en, u.building?.name_ka].filter(Boolean).join(" ").toLowerCase();
+      return z.syn.some((n) => hay.includes(n));
+    });
+  }
   if (district) {
     // «Махинджаури/Гонио», «Ваке или Сабуртало» → любой из вариантов; слова внутри варианта — все (по основе слова).
     // «Новый бульвар», «Old Batumi» → название района или его улицы (DISTRICT_ALIASES).
@@ -429,18 +452,21 @@ function widenSteps(q) {
   // Ориентир: сначала шире радиус (800 → 1500 → 2500 м), остальные условия не трогаем.
   if (!cur.nearPt && cur.altPt) push("district_by_distance", (c) => { c.nearPt = c.altPt; c.nearR = c.altPt.lm?.r || NEAR_RADII[0]; c.district = ""; });
   if (cur.nearPt) for (const R of NEAR_RADII) if (R > cur.nearR) push("radius_" + R, (c) => { c.nearR = R; });
+  // Район-область: не нашли внутри → только «рядом с районом» по расстоянию от границы. Район НЕ снимаем и
+  // случайное по городу не подсовываем (ошибка 29.11 01:46): дальше честное «в районе сейчас нет».
+  if (cur.zone) { push("district_near", (c) => { c.zoneNear = ZONE_NEAR_M; }); return steps; }
   if (cur.district) push("district_dropped", (c) => { c.district = ""; });
   const near = [...new Set(cur.cities.map((c) => NEAR_CITY[c]).filter(Boolean))];
   if (near.length && !cur.nearPt) push("nearby_city:" + near.join(","), (c) => { c.cities = [...new Set([...c.cities, ...near])]; });
   if (cur.a.area_min || cur.a.area_max || cur.a.floor_min || cur.a.floor_max) push("area_floor_dropped", (c) => { c.a.area_min = c.a.area_max = c.a.floor_min = c.a.floor_max = 0; });
   if (cur.ppmMin || cur.ppmMax) push("price_per_m2_dropped", (c) => { c.ppmMin = c.ppmMax = 0; });
   if (cur.rooms != null && !Number.isNaN(cur.rooms)) push("rooms_dropped", (c) => { c.rooms = null; });
-  if (cur.bmax) push("budget_plus_30", (c) => { c.bmax = c.bmax * 1.3; });
+  // Бюджет строго (T-20261129-03, ошибка 29.11 01:43: на «до 300 $» показала 380 $): выше бюджета сами не ищем.
+  // Что есть дороже, поиск сообщает отдельно (over_budget), показывать можно только после «да» клиента.
   // Тип снимаем только у квартир/студий/новостроек. Дом, коммерцию, офис, участок, гараж на квартиры НЕ меняем
   // (прогон 29.11: «дом в Гонио» и «коммерция» получали квартиры Батуми): честно «таких сейчас нет».
   if (cur.type && !STRICT_TYPES.has(cur.type)) push("type_dropped", (c) => { c.type = ""; });
   if (cur.nearSea) push("near_sea_dropped", (c) => { c.nearSea = false; });
-  if (cur.bmax || cur.bmin) push("budget_dropped", (c) => { c.bmax = 0; c.bmin = 0; c.nearestTo = q.bmax || q.bmin; });
   // Рядом с ориентиром (до 2,5 км) по этой сделке нет вообще ничего: показываем ближайшие, сколько бы до них ни было.
   if (cur.nearPt) push("near_far", (c) => { c.nearR = Infinity; });
   if (cur.cities.length && !cur.nearPt) push("city_dropped", (c) => { c.cities = []; });
@@ -503,6 +529,26 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     // «Новый бульвар» сначала ищем по улицам района (как раньше); если по тексту пусто, тогда по расстоянию.
     else if (lmD && !lmD.town) altPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD };
   }
+  // Район-область (Старый город, Бони-Городок, районы-единицы Батуми): фильтр «точка внутри контура».
+  // Если клиент назвал ещё и ориентир (near), главным остаётся ориентир.
+  let zone = null;
+  if (district && !nearPt) {
+    const fz = findDistrict(district);
+    if (fz) {
+      zone = fz.zone;
+      district = district.replace(fz.match, " ").split(/[\s,;\/|]+/).filter((w) => w && !DISTRICT_STOP.has(w) && !(CITY_ALIASES[w] || CITY_ALIASES[foldKey(w)])).join(" ");
+      if (!cities.includes("Батуми")) { cities.length = 0; cities.push("Батуми"); }
+    }
+  }
+  const zCache = new Map();
+  const zoneDist = (u) => {
+    if (!zone) return null;
+    if (zCache.has(u)) return zCache.get(u);
+    const p = unitPt(u);
+    const d = p ? distToPolygonM(p.lat, p.lng, zone.p) : null;
+    zCache.set(u, d);
+    return d;
+  };
   const refPt = nearPt || altPt;
   const rIn = Math.round(Number(a.radius_m) || 0);
   const nearR0 = nearPt ? Math.min(5000, Math.max(200, rIn || nearPt.lm?.r || NEAR_RADII[0])) : 0;
@@ -520,7 +566,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   const byPpm = (ppmMax > 0 || ppmMin > 0) && sortArg !== "price_asc" && sortArg !== "price_desc" || sortArg === "ppm_asc";
   const sort = SORTS.has(sortArg) ? sortArg : (byPpm ? "ppm_asc" : "");
 
-  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt };
+  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
   let { list, relaxed } = filterUnits(units, q0, rate);
   const exactTotal = list.length;
   let used = q0;
@@ -546,6 +592,8 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   const dOf = (u) => { const d = distOf(u); return d == null ? 1e9 : d; };
   const ranked = [...list].sort((x, y) =>
     (featKeys.length ? fScore(y) - fScore(x) : 0) ||
+    (used.nearPt || used.zoneNear ? (isRough(x) ? 1 : 0) - (isRough(y) ? 1 : 0) : 0) ||
+    (used.zoneNear && !sort ? (zoneDist(x) ?? 1e9) - (zoneDist(y) ?? 1e9) : 0) ||
     (byDist ? (Math.floor(dOf(x) / 300) - Math.floor(dOf(y) / 300)) || (tierOf(y) - tierOf(x)) || (dOf(x) - dOf(y)) : 0) ||
     (near ? Math.abs((priceUsd(x, rate) || 1e12) - near) - Math.abs((priceUsd(y, rate) || 1e12) - near) : 0) ||
     (wantOffice ? (unitCat(y.type) === "office") - (unitCat(x.type) === "office") : 0) ||
@@ -567,11 +615,15 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     if (s && (s.yes.length || s.no.length)) c.features = { ...(s.yes.length ? { yes: s.yes } : {}), ...(s.no.length ? { no: s.no } : {}) };
     if (used.nearPt) {
       const d = distOf(u);
-      if (d != null) { c.distance_m = Math.round(d); c.distance = distLabel(d, langOf(lang)) + " " + nearTo(used.nearPt, langOf(lang)); }
+      if (isRough(u)) c.location_rough = true; // точка объявления грубая: расстояние не называем
+      else if (d != null) { c.distance_m = Math.round(d); c.distance = distLabel(d, langOf(lang)) + " " + nearTo(used.nearPt, langOf(lang)); }
+    } else if (used.zoneNear) {
+      const d = zoneDist(u);
+      if (d != null) { c.distance_m = Math.round(d); c.distance = distLabel(d, langOf(lang)) + " " + zoneFrom(used.zone, langOf(lang)); }
     }
     return c;
   });
-  const res = { total: list.length, shown: items.length, sort: sort || "recommended", items, relaxed, catalog_url: link.url, catalog_exact: link.exact && !used.nearPt && !relaxed.length && !widened.length && !["office", "commercial"].includes(used.type) && cities.length <= 1 && !dTowns.length };
+  const res = { total: list.length, shown: items.length, sort: sort || "recommended", items, relaxed, catalog_url: link.url, catalog_exact: link.exact && !used.nearPt && !used.zone && !relaxed.length && !widened.length && !["office", "commercial"].includes(used.type) && cities.length <= 1 && !dTowns.length };
   if (featKeys.length || featUnknown.length) {
     // Признаки не фильтруют выдачу: в объявлениях их почти не указывают (газ ~2%, ЦО ~1%).
     const allYes = featKeys.length ? list.filter((u) => { const s = fst.get(u); return s && s.yes.length === featKeys.length; }).length : 0;
@@ -593,10 +645,11 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     const lg = langOf(lang);
     const usedR = used.nearR;
     const nearPt = used.nearPt, nearR0 = q0.nearPt ? q0.nearR : (used.nearPt.lm?.r || NEAR_RADII[0]);
-    const nearest = list.length ? Math.round(Math.min(...list.map(dOf))) : null;
+    const exactPts = list.filter((u) => !isRough(u));
+    const nearest = exactPts.length ? Math.round(Math.min(...exactPts.map(dOf))) : null;
     res.near = { place: nearName(nearPt, lg), radius_m: Number.isFinite(usedR) ? usedR : null, asked_radius_m: nearR0, ...(nearest != null ? { nearest_m: nearest } : {}) };
     const grew = widened.some((w) => /^radius_|^near_far$/.test(w));
-    res.near_note = "Поиск по расстоянию по прямой от ориентира «" + res.near.place + "». У каждого варианта есть distance: обязательно назови его клиенту. Варианты уже отсортированы от ближних к дальним."
+    res.near_note = "Поиск по расстоянию по прямой от ориентира «" + res.near.place + "». Расстояние считается от дома объявления. Если у варианта есть distance: обязательно назови его клиенту как есть. Если у варианта location_rough=true, его место на карте известно неточно: расстояние для него НЕ называй и не оценивай сама, скажи «точный адрес уточню». Варианты уже отсортированы от ближних к дальним."
       + (grew ? " В радиусе " + nearR0 + " м подходящих нет, поиск расширен" + (Number.isFinite(usedR) ? " до " + usedR + " м" : " без ограничения расстояния") + ". Скажи честно: «ближе нет, вот ближайшие» и назови расстояние. Не говори «точных совпадений нет» и не говори «ничего нет»." : "");
   }
   if (nearUnresolved) {
@@ -608,6 +661,37 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     res.exact_total = exactTotal;
     res.widened = widened;
     res.note = "Точно под все условия вариантов нет (exact_total=0). Показаны ближайшие: ослаблены условия из widened. Скажи клиенту, что именно ослаблено, и покажи эти варианты. Не говори, что вариантов нет.";
+  }
+  // Бюджет строго: если в бюджете пусто, считаем, что есть дороже (при тех же остальных условиях), но НЕ показываем.
+  const overOf = (qq) => {
+    if (!q0.bmax) return null;
+    const r = filterUnits(units, { ...qq, a: { ...qq.a }, bmax: 0 }, rate).list.filter((u) => priceUsd(u, rate) > q0.bmax);
+    if (!r.length) return null;
+    const cheapest = r.reduce((m, u) => (priceUsd(u, rate) < priceUsd(m, rate) ? u : m), r[0]);
+    return { count: r.length, from: priceLabel(cheapest, langOf(lang)) };
+  };
+  if (zone) {
+    const lg = langOf(lang);
+    res.district = { key: zone.key, name: zoneName(zone, lg), in_district: exactTotal, mode: used.zoneNear ? "near" : "inside" };
+    const where = zoneIn(zone, "ru");
+    const over = !exactTotal ? overOf(q0) : null;
+    if (over) res.district.over_budget = over;
+    const offer = " Обязательно предложи два шага: 1) «Сообщить, как появится»: подписка на этот район и бюджет (вызови telegram_subscribe с теми же параметрами и district=\"" + zone.ru + "\"; если в результате subscribe_button=true, кнопка уже показана под ответом, просто скажи нажать её); 2) «Передать Татьяне, подберёт вручную»: попроси имя и контакт и вызови create_lead.";
+    if (exactTotal) res.district_note = "Район «" + zone.ru + "» найден как область на карте: все варианты находятся внутри района.";
+    else if (list.length) {
+      res.district_note = "Внутри района («" + zone.ru + "») под эти условия сейчас НЕТ (in_district=0). Показаны только ближайшие к границе района, не дальше " + ZONE_NEAR_M + " м: у каждого поле distance («≈600 м " + zone.ru_from + "»), назови его. Скажи честно: «" + where + " сейчас нет, ближайшие рядом:». Не называй эти варианты находящимися в районе." + (over ? " Внутри района есть варианты дороже бюджета: " + over.count + ", от " + over.from + ". Не показывай их, только спроси, показать ли." : "") + offer;
+      res.note = res.district_note;
+    } else {
+      res.district_empty = true;
+      res.district_note = "Ни в районе («" + zone.ru + "»), ни в " + ZONE_NEAR_M + " м от него под эти условия сейчас ничего нет. Варианты из других частей города НЕ показывай и не ищи без района. Скажи честно: «" + where + " сейчас нет»." + (over ? " В районе есть варианты дороже бюджета: " + over.count + ", от " + over.from + ". Не показывай их, только спроси: «есть от " + over.from + ", показать?»" : "") + offer;
+      res.note = res.district_note;
+    }
+  } else if (!list.length) {
+    const over = overOf(q0);
+    if (over) {
+      res.over_budget = over;
+      res.note = "В бюджете клиента под эти условия ничего нет. Есть варианты дороже: " + over.count + ", от " + over.from + ". НЕ показывай их и не ищи с бюджетом выше без согласия клиента. Скажи честно «до этой суммы сейчас нет» и спроси: «есть от " + over.from + ", показать?». Только после «да» клиента повтори поиск с новым budget_max.";
+    }
   }
   if (!list.length && STRICT_TYPES.has(type)) res.note = "Объектов этого типа (" + type + ") по такому запросу сейчас нет, даже при поиске шире. Квартиры вместо него НЕ предлагай как найденное. Скажи честно, что таких объектов сейчас нет, и предложи: оставить контакт (подберём вручную и сообщим, когда появятся) или посмотреть другой тип жилья.";
   return res;
