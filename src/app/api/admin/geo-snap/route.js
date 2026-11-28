@@ -88,17 +88,19 @@ export async function GET(req) {
     if (!atPt.has(k)) atPt.set(k, { n: 0, stems: new Set(), houses: new Set(), items: [] });
     const g = atPt.get(k), addr = (u.building || {}).name || "";
     const st = streetStem(addr), hs = houseFromAddress(addr);
-    g.n++; if (st) g.stems.add(st); if (hs) g.houses.add(hs);
+    g.n++; if (st) g.stems.add(st); if (hs) g.houses.add(String(parseInt(hs, 10))); // «6» и «6а», «131» и «131a» = один дом
     g.items.push({ id: String(u.id), tier: u.tier || (u.building || {}).tier || 1, address: addr, complex: u.complex || (u.building || {}).complex || "", slug: u.slug || "" });
   }
-  const isSharedPt = (la, ln) => { const g = atPt.get(ptKey(la, ln)); return !!g && (g.stems.size > 1 || g.houses.size > 1); };
+  // Общая точка: в ней разные номера домов, либо номеров нет вовсе, а улицы разные («Шартава 10» и «Шаратава 10» = один дом, опечатка).
+  const sharedG = (g) => !!g && (g.houses.size > 1 || (g.houses.size === 0 && g.stems.size > 1));
+  const isSharedPt = (la, ln) => sharedG(atPt.get(ptKey(la, ln)));
 
   if (sp.get("show") === "clusters") {
     const clusters = [];
     for (const [k, g] of atPt) {
-      if (g.n < 3 || !(g.stems.size > 1 || g.houses.size > 1)) continue;
+      if (g.n < 3 || !sharedG(g)) continue;
       const own = g.items.filter((x) => x.tier >= 2);
-      clusters.push({ point: k, count: g.n, own: own.length, streets: g.stems.size, addresses: [...new Set(g.items.map((x) => x.address).filter(Boolean))].slice(0, 12), ownItems: own.slice(0, 20) });
+      clusters.push({ point: k, count: g.n, own: own.length, streets: g.stems.size, houses: g.houses.size, addresses: [...new Set(g.items.map((x) => x.address).filter(Boolean))].slice(0, 12), ownItems: own.slice(0, 20) });
     }
     clusters.sort((a, b) => b.own - a.own || b.count - a.count);
     return Response.json({ ok: true, total: clusters.length, withOwn: clusters.filter((c) => c.own).length, clusters }, { headers: { "Cache-Control": "no-store" } });
@@ -121,7 +123,9 @@ export async function GET(req) {
     const batch = targets.slice(offset, offset + Math.min(limit, 14));
     // дома уже привязанных объявлений: улица + номер → здание
     const sib = new Map();
+    const own = new Set(batch.map((c) => c.id)); // само перепривязываемое объявление образцом не служит
     for (const r of done) {
+      if (own.has(String(r.listing_id))) continue;
       if (r.rough || !r.building_key || !["house", "manual", "geocode"].includes(r.method)) continue;
       const u = unitBy.get(String(r.listing_id)); if (!u) continue;
       const addr = (u.building || {}).name || "", st = streetStem(addr), hs = houseFromAddress(addr);
@@ -151,7 +155,7 @@ export async function GET(req) {
         const r = await nominatim(cx, scriptLang(c.address || cx) === "ru" ? "ru" : "en");
         if (r.error) c.err = r.error;
         const k = normCx(cx);
-        const hit = r.list.find((x) => { const n = normCx(x.name); const road = String(x.address?.road || "").toLowerCase(); return n.length >= 4 && (n.includes(k) || k.includes(n)) && (!st || !road || road.includes(st)); });
+        const hit = r.list.find((x) => { const n = normCx(x.name); const road = String(x.address?.road || "").toLowerCase(); return n.length >= 4 && (n.includes(k) || k.includes(n)) && (!st || !road || road.includes(st.slice(0, 4))); }); // по названию ЖК улицу сверяем мягче: «Адлия» / «Адлиа»
         if (hit) { c.cand = { lat: Number(hit.lat), lng: Number(hit.lon), by: "geocode", name: hit.name || "", viaName: true }; continue; }
       }
       if (Date.now() - t0 > 42000) break;
