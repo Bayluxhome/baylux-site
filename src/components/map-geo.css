@@ -19,3 +19,16 @@
 }
 .hm.hm-screen{padding-top:0}
 .hm-note{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:5;max-width:calc(100% - 120px);padding:8px 14px;border-radius:999px;background:#01274B;color:#fff;font:600 13px Inter,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.28);text-align:center;pointer-events:none}
+
+/* T-20261129-08 п. 4: область на карте */
+.hm-draw{position:absolute;inset:0;z-index:7;cursor:crosshair;touch-action:none;background:rgba(1,39,75,.06);-webkit-user-select:none;user-select:none}
+.hm-draw svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hm-draw polyline{fill:rgba(201,169,97,.18);stroke:#01274B;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.hm-draw-hint{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:8;max-width:calc(100% - 120px);padding:8px 14px;border-radius:999px;background:#01274B;color:#fff;font:600 13px Inter,sans-serif;box-shadow:0 3px 10px rgba(1,29,60,.25);pointer-events:none;text-align:center}
+.hm-chip.hm-vf.on{background:#1B7A3D;border-color:#1B7A3D}
+.hm-chip.hm-gold{background:var(--grad-gold);border-color:#C9A961;color:var(--navy)}
+.hm-area{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hm-tools{align-items:center}
+@media(max-width:560px){.hm-area{flex-wrap:nowrap;flex:0 0 auto}.hm-area-note{white-space:nowrap;font-size:12px}}
+.hm-area a.hm-chip{display:inline-flex;align-items:center;text-decoration:none}
+.hm-area-note{font-size:13px;color:#4A5868}

@@ -4,7 +4,10 @@ import MapView from "@/components/MapView";
 import Gallery from "@/components/Gallery";
 import AdminEdit from "@/components/AdminEdit";
 import { DEAL_LABEL, fmtMoney, isCoast } from "@/data/data";
-import { findUnit, buildingForDeadUnit } from "@/data/source";
+import { findUnit, buildingForDeadUnit, getAllUnits } from "@/data/source";
+import PropertyCard from "@/components/PropertyCard";
+import { verifiedDays, priceEstimate, similarUnits } from "@/lib/market";
+import { getUsdGel } from "@/lib/rate";
 import { slugify } from "@/data/sheet";
 import { AMEN_ICON } from "@/lib/amenities";
 import { getRealtorForSlug } from "@/data/realtors";
@@ -82,6 +85,29 @@ export default async function PropertyPage({ params, searchParams }) {
   const priceSuffix = u.deal === "rent" ? t("ps_rent") : u.deal === "daily" ? t("ps_daily") : "";
 
   const photos = (u.photos && u.photos.length) ? u.photos : [u.img || "/placeholder-baylux.jpg"];
+
+  // T-20261129-08: «Проверено Baylux», оценка цены против аналогов и похожие объекты. Всё считается из снимка каталога.
+  const vd = verifiedDays(u);
+  const vfText = vd == null ? "" : vd === 0 ? t("vf_today") : t("vf_ago").replace("{n}", vd);
+  let market = null, similar = [];
+  try {
+    const [allUnits, rate] = await Promise.all([getAllUnits(), getUsdGel().catch(() => 2.7)]);
+    market = priceEstimate(u, allUnits, Number(rate) || 2.7);
+    // В подборке риелтора (?c=) чужие объекты не показываем: клиент остаётся внутри подборки.
+    if (!collectionToken) {
+      similar = similarUnits(u, allUnits, Number(rate) || 2.7, 6).map((x) => {
+        const xb = x.building || {};
+        return {
+          id: x.id, slug: x.slug, deal: x.deal, type: x.type, rooms: x.rooms, area: x.area, floor: x.floor, price: x.price, priceNum: x.priceNum,
+          currency: x.currency, perM2: x.perM2, per: x.per, img: x.img, unit_image: x.unit_image, photos: Array.isArray(x.photos) ? x.photos.slice(0, 3) : [],
+          created_at: x.created_at, managed: x.managed, complex: x.complex, verifiedDays: verifiedDays(x), market: priceEstimate(x, allUnits, Number(rate) || 2.7),
+          building: { slug: xb.slug, name: xb.name, name_ru: xb.name_ru, name_en: xb.name_en, name_ka: xb.name_ka, district: xb.district, kind: xb.kind, lat: xb.lat, lng: xb.lng, complex: xb.complex, developer: xb.developer },
+        };
+      });
+    }
+  } catch (e) { console.error("property market:", e?.message || e); }
+  const mkHint = market ? t("mk_hint").replace("{scope}", t("mk_scope_" + market.scope)).replace("{x}", fmtMoney(market.median, "USD") + (market.per === "m2" ? " / " + sqm : t("ps_rent"))).replace("{n}", market.n) : "";
+  const marketRow = market ? <div className="mk-row mk-row-pp"><span className={"mk-chip mk-" + market.level}>{t("mk_" + market.level)}</span><span className="mk-hint">{mkHint}</span></div> : null;
   // Точка на карте — своя у объявления (её ставит риелтор), а не общая точка «дома».
   const pLat = Number.isFinite(u.lat) ? u.lat : b.lat;
   const pLng = Number.isFinite(u.lng) ? u.lng : b.lng;
@@ -131,11 +157,13 @@ export default async function PropertyPage({ params, searchParams }) {
           <div className="cdistrict" style={{ marginTop: 8, fontSize: 15 }}>
             📍 {b.district} · <Link href={withLang(lang, `/building/${b.slug}`)} style={{ color: "var(--gold-dk)", fontWeight: 600 }}>{bname}</Link> · {t("deal_" + u.deal)}
           </div>
+          {vd != null && <div className="vf-line"><span className="vf-tag">✓ {t("vf_badge")}</span><span className="vf-sub">{vfText}</span></div>}
           {u.boost > 0 && <span className="boost-badge" style={{ marginTop: 8, display: "inline-block" }}>{t("boost_badge")}</span>}
         </div>
         <div style={{ textAlign: "right" }}>
           <div className="pp-price">{u.priceNum ? <><span className="bx-price" data-num={u.priceNum} data-cur={u.currency}>{fmtMoney(u.priceNum, u.currency)}</span>{priceSuffix}</> : u.price}</div>
           <div className="perm">{u.deal === "sale" && u.perM2 ? <><span className="bx-price" data-num={u.perM2} data-cur={u.currency}>{fmtMoney(u.perM2, u.currency)}</span> {t("per_m2")}</> : u.per}</div>
+          {marketRow}
         </div>
       </div>
 
@@ -220,6 +248,15 @@ export default async function PropertyPage({ params, searchParams }) {
           </div>
         </aside>
       </div>
+
+      {similar.length > 0 && (
+        <section className="sim-sec">
+          <h2>{t("sim_h")}</h2>
+          <div className="cards sim-cards">
+            {similar.map((x) => <PropertyCard key={x.id} unit={x} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 

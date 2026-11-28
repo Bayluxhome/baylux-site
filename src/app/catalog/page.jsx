@@ -10,6 +10,7 @@ import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, cityLabel, amenLabel } from "@/lib/dict";
 import { CATALOG_AMENITIES } from "@/lib/amenities";
 import { getUsdGel } from "@/lib/rate";
+import { verifiedDays, priceEstimate } from "@/lib/market";
 
 export const revalidate = 300;
 
@@ -107,8 +108,8 @@ export default async function CatalogPage({ searchParams }) {
   const ppmMax = ppmOn ? (parseInt(sp.ppm_max, 10) || 0) : 0;
   const sorts = SORTS.filter((s) => !s.sale || ppmOn);
   const sort = sorts.some((s) => s.key === sp.sort) ? sp.sort : "rec";
-  const ppmUsed = ppmMin > 0 || ppmMax > 0 || sort === "ppm_asc" || sort === "ppm_desc";
-  const rate = ppmUsed ? (Number(await getUsdGel().catch(() => 2.7)) || 2.7) : 2.7;
+  const rate = Number(await getUsdGel().catch(() => 2.7)) || 2.7; // курс нужен и оценке цены на карточках (T-20261129-08)
+  const verifiedOnly = sp.verified === "1"; // «Только проверенные» (T-20261129-08 п. 1)
   const ppmOf = (u) => {
     const v = priceVal(u), ar = Number(u.area) || 0;
     if (u.deal !== "sale" || !(v > 0) || !(ar > 0)) return 0;
@@ -116,7 +117,8 @@ export default async function CatalogPage({ searchParams }) {
   };
   const q = (sp.q || "").toString().trim();
 
-  let units = await getAllUnits();
+  const allUnits = await getAllUnits(); // весь снимок: по нему считается оценка цены (аналоги не зависят от фильтра)
+  let units = allUnits;
   // Текстовый поиск по адресу/улице/дому/ЖК/району — все слова запроса должны встретиться.
   if (q) {
     const needles = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -140,6 +142,7 @@ export default async function CatalogPage({ searchParams }) {
   if (ymin) units = units.filter((u) => u.year && parseInt(u.year, 10) >= ymin);
   if (nc) units = units.filter((u) => u.noCommission);
   if (managed) units = units.filter((u) => u.managed);
+  if (verifiedOnly) units = units.filter((u) => verifiedDays(u) != null);
   if (amenSel.length) units = units.filter((u) => amenSel.every((a) => (u.amenities || []).includes(a)));
 
   // Сортировка. "rec" — порядок по умолчанию (boost desc из источника). Остальные — чистые,
@@ -293,6 +296,7 @@ export default async function CatalogPage({ searchParams }) {
             <label key={a} className="cf-check"><input type="checkbox" name="amen" value={a} defaultChecked={amenSel.includes(a)} />{amenLabel(lang, a)}</label>
           ))}
           <label className="cf-check"><input type="checkbox" name="nc" value="1" defaultChecked={nc} />{t("f_noCommission")}</label>
+          <label className="cf-check cf-verified"><input type="checkbox" name="verified" value="1" defaultChecked={verifiedOnly} />✓ {t("f_verified")}</label>
         </div>
         <div className="cf-actions">
           <button className="btn btn-gold" type="submit">{t("f_show")}</button>
@@ -306,7 +310,7 @@ export default async function CatalogPage({ searchParams }) {
         <CatalogSplit buildings={mapBuildings} center={mapCenter} zoom={mapZoom} fit={fitMap} hiddenCount={hiddenCount}>
             <div className="cards">
               {/* stripPrivate — чтобы email и Telegram-id владельца не попадали в HTML страницы */}
-              {pageUnits.map((u) => <PropertyCard key={u.id} unit={stripPrivate(u)} onMap />)}
+              {pageUnits.map((u) => <PropertyCard key={u.id} unit={{ ...stripPrivate(u), verifiedDays: verifiedDays(u), market: priceEstimate(u, allUnits, rate) }} onMap />)}
             </div>
             {totalPages > 1 && (
               <nav className="pager" aria-label="Pagination">

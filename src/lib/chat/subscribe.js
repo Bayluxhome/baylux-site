@@ -10,6 +10,7 @@
 // передаются параметрами — так обработчики можно прогнать тестом без Telegram и без базы.
 import { randomBytes } from "crypto";
 import { searchUnits } from "./search.js";
+import { AREA_RE } from "../geo/area.js";
 
 // Бот сайта — тот же, что TELEGRAM_BOT_TOKEN и вебхук /api/tg (вход на сайт: /api/tg-login-init).
 export const BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || "baylux_leads_bot").replace(/^@/, "");
@@ -18,7 +19,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const LINK_TTL_DAYS = 30; // неактивированная ссылка живёт 30 дней
 
 const LANGS = ["ru", "en", "ka"];
-const QUERY_KEYS = ["city", "deal", "type", "rooms", "budget_min", "budget_max", "currency", "district", "near", "radius_m", "near_sea", "area_min", "area_max", "price_per_m2_min", "price_per_m2_max", "sort"];
+const QUERY_KEYS = ["city", "deal", "type", "rooms", "budget_min", "budget_max", "currency", "district", "near", "radius_m", "near_sea", "area_min", "area_max", "price_per_m2_min", "price_per_m2_max", "sort", "area"];
 
 export function newSubToken() { return randomBytes(9).toString("base64url"); }
 export function deepLink(token) { return `https://t.me/${BOT_USERNAME}?start=${START_PREFIX}${token}`; }
@@ -29,6 +30,8 @@ export function cleanQuery(input) {
   for (const k of QUERY_KEYS) {
     const v = input?.[k];
     if (v === undefined || v === null || v === "") continue;
+    // область с карты (T-20261129-08): строка «широта,долгота;…», длиннее обычных значений
+    if (k === "area") { const s = String(v); if (s.length <= 2000 && AREA_RE.test(s)) q.area = s; continue; }
     if (typeof v === "number" || typeof v === "boolean") q[k] = v;
     else q[k] = String(v).slice(0, 80);
   }
@@ -47,7 +50,7 @@ export function collectionTokenOf(input, ctx) {
 export async function createSubscription(db, input, ctx = {}) {
   if (!db) return { ok: false, error: "not_available" };
   const query = cleanQuery(input || {});
-  if (!query.city && !query.deal) return { ok: false, error: "need_city_or_deal" };
+  if (!query.city && !query.deal && !query.area) return { ok: false, error: "need_city_or_deal" };
   const row = {
     token: newSubToken(),
     query,
@@ -173,7 +176,7 @@ const MT = {
     foreign: "Это не ваша подписка.", done: "Готово",
     list: "Ваши подписки на подборки:", none: "Активных подписок нет. Оставьте запрос Tati на сайте bayluxhome.com и нажмите «Получать подборки в Telegram».",
     st_on: "работает", st_pause: (d) => `пауза до ${d}`, st_off: "остановлена",
-    deal: { rent: "Аренда", sale: "Покупка", daily: "Посуточно" }, upto: "до", from: "от", rooms: "комн.", studio: "студия", near: "рядом:", any: "Любой запрос" },
+    deal: { rent: "Аренда", sale: "Покупка", daily: "Посуточно" }, upto: "до", from: "от", rooms: "комн.", studio: "студия", near: "рядом:", any: "Любой запрос", area: "область на карте" },
   en: { pause: "⏸ Pause for 2 weeks", stop: "✅ Found a flat, stop", change: "Change request", resume: "▶️ Resume",
     paused: (d) => `Paused until ${d}. I will not write about this request and will continue afterwards. Resume earlier: /podpiski`,
     stopped: "Congratulations! This subscription is stopped, no more messages for it. The bot and the channel stay with you. You can leave a new request to Tati on bayluxhome.com",
@@ -182,7 +185,7 @@ const MT = {
     foreign: "This is not your subscription.", done: "Done",
     list: "Your selection subscriptions:", none: "No active subscriptions. Leave a request to Tati on bayluxhome.com and tap “Get selections in Telegram”.",
     st_on: "active", st_pause: (d) => `paused until ${d}`, st_off: "stopped",
-    deal: { rent: "Rent", sale: "Purchase", daily: "Daily rent" }, upto: "up to", from: "from", rooms: "rooms", studio: "studio", near: "near:", any: "Any request" },
+    deal: { rent: "Rent", sale: "Purchase", daily: "Daily rent" }, upto: "up to", from: "from", rooms: "rooms", studio: "studio", near: "near:", any: "Any request", area: "map area" },
   ka: { pause: "⏸ პაუზა 2 კვირით", stop: "✅ ბინა ვიპოვე, გაჩერება", change: "მოთხოვნის შეცვლა", resume: "▶️ განახლება",
     paused: (d) => `პაუზა ${d}-მდე. ამ მოთხოვნით არ მოგწერთ, შემდეგ გავაგრძელებ. უფრო ადრე განახლება: /podpiski`,
     stopped: "გილოცავთ! ეს გამოწერა გაჩერებულია, შეტყობინებები აღარ მოვა. ბოტი და არხი თქვენთან რჩება. ახალი მოთხოვნა შეგიძლიათ დაუტოვოთ Tati-ს საიტზე bayluxhome.com",
@@ -191,7 +194,7 @@ const MT = {
     foreign: "ეს თქვენი გამოწერა არ არის.", done: "მზადაა",
     list: "თქვენი გამოწერები:", none: "აქტიური გამოწერა არ გაქვთ. დაუტოვეთ მოთხოვნა Tati-ს საიტზე bayluxhome.com და დააჭირეთ ღილაკს „შერჩევების მიღება Telegram-ში“.",
     st_on: "მუშაობს", st_pause: (d) => `პაუზა ${d}-მდე`, st_off: "გაჩერებულია",
-    deal: { rent: "ქირავდება", sale: "ყიდვა", daily: "დღიურად" }, upto: "მდე:", from: "დან:", rooms: "ოთახი", studio: "სტუდიო", near: "ახლოს:", any: "ნებისმიერი მოთხოვნა" },
+    deal: { rent: "ქირავდება", sale: "ყიდვა", daily: "დღიურად" }, upto: "მდე:", from: "დან:", rooms: "ოთახი", studio: "სტუდიო", near: "ახლოს:", any: "ნებისმიერი მოთხოვნა", area: "არეალი რუკაზე" },
 };
 const M = (lang) => MT[LANGS.includes(lang) ? lang : "ru"];
 const fmtDay = (d) => { const x = new Date(new Date(d).getTime() + 4 * 3600e3); return `${String(x.getUTCDate()).padStart(2, "0")}.${String(x.getUTCMonth() + 1).padStart(2, "0")}.${x.getUTCFullYear()}`; };
@@ -208,7 +211,7 @@ export function subKeyboard(subId, lang, siteUrl) {
 export function subLabel(query, lang) {
   const t = M(lang), q = query || {};
   const cur = String(q.currency || "").toUpperCase() === "GEL" ? "₾" : "$";
-  const parts = [t.deal[q.deal] || "", q.city || "", q.district || "", q.near ? `${t.near} ${q.near}` : "",
+  const parts = [t.deal[q.deal] || "", q.city || "", q.district || "", q.area ? t.area : "", q.near ? `${t.near} ${q.near}` : "",
     q.rooms != null && q.rooms !== "" ? (Number(q.rooms) === 0 ? t.studio : `${q.rooms} ${t.rooms}`) : "",
     q.budget_min ? `${t.from} ${cur}${q.budget_min}` : "", q.budget_max ? `${t.upto} ${cur}${q.budget_max}` : ""].filter(Boolean);
   return parts.join(" · ") || t.any;

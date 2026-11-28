@@ -10,6 +10,10 @@
 //   - кнопка «3D» наклоняет карту, дома становятся объёмными;
 //   - фильтры: Все / Аренда / Продажа / Посуточно и «цена до»;
 //   - Tati: «покажи на карте» → событие bx:tati-map { ids } → на карте остаются только её варианты.
+// T-20261129-08: «Только проверенные» (отметка «Проверено Baylux») и поиск по нарисованной области:
+//   кнопка «Нарисовать область» → обводим пальцем или мышью → на карте остаются только объявления внутри контура;
+//   область, сделка и «цена до» записываются в адрес страницы (ссылку можно отправить); «Подписаться на эту область» даёт
+//   ссылку на бота (api/map-subscribe), дальше подписка работает как подписка из чата Tati.
 // Точки грузятся один раз из /api/map-points, когда блок подходит к экрану (главная от этого не тяжелеет).
 // Метки и кластеры — HTML-оверлеи (как в MapView): им не нужны шрифты стиля Mapbox.
 // T-20261129-05 (3D зависало, карта долго открывалась):
@@ -31,6 +35,7 @@ import { useLang } from "@/components/LangContext";
 import { withLang } from "@/lib/i18nPath";
 import { typeLabel, cityLabel, translitAddress } from "@/lib/dict";
 import { addBuildingLayers, buildingAtPixel, buildingNear, hasBuildingAt, highlightBuilding, inBuilding, isWeakDevice, simplifyStyle, Tilt3D, BLD_ZOOM } from "@/lib/geo/mapBuildings";
+import { parseArea, areaToString, inArea, simplifyLine, ringArea } from "@/lib/geo/area";
 import "./map-geo.css";
 
 const DEALS = ["all", "rent", "sale", "daily"];
@@ -39,6 +44,8 @@ const DEALCLASS = { sale: "b-sale", rent: "b-rent", daily: "b-daily" };
 const PRICES = { rent: [300, 500, 700, 1000, 1500, 2500], sale: [50000, 80000, 120000, 200000, 350000], daily: [30, 50, 80, 120, 200] };
 const CENTER = [41.632, 41.642]; // [lng, lat] Батуми
 const SRC = "hm-pts";
+const AREA_SRC = "hm-area";
+const EMPTY_FC = { type: "FeatureCollection", features: [] };
 const MAX_ZOOM = 19;
 const CLUSTER_MAX = 15;   // с масштаба 16 кластеров нет: только дома
 const SNAP_ZOOM = 15.5;   // с этого масштаба ищем дом для точек без привязки
@@ -59,7 +66,7 @@ function shortPrice(p) {
   return sym + n;
 }
 const toPoint = (a) => ({
-  bk: a[16] || "", rough: a[17] === 1,
+  bk: a[16] || "", rough: a[17] === 1, vf: a[18] === 1,
   id: a[0], slug: a[1], lat: a[2], lng: a[3], deal: DEAL_OF[a[4]], priceNum: a[5], gel: a[6] === 1, price: a[7],
   type: a[8], rooms: a[9], area: a[10], img: a[11], tier: a[12], name: a[13], city: a[14], kind: a[15] ? "complex" : "house",
 });
@@ -83,6 +90,11 @@ export default function HomeMap({ variant = "home" }) {
   const [want, setWant] = useState(false); // блок подошёл к экрану: пора создавать карту
   const [gen, setGen] = useState(0);       // растёт, когда карту надо пересоздать (потерян графический контекст)
   const [note, setNote] = useState("");    // короткая подсказка поверх карты (3D на слабом устройстве)
+  const [vfOnly, setVfOnly] = useState(false); // «Только проверенные»
+  const [area, setArea] = useState(null);      // нарисованная область: [[lng, lat], …] или null
+  const [drawing, setDrawing] = useState(false);
+  const [sub, setSub] = useState(null);        // подписка на область: null | { st: "busy" | "ok" | "err", url }
+  const [urlReady, setUrlReady] = useState(false); // параметры из адреса страницы прочитаны
 
   const boxRef = useRef(null);
   const elRef = useRef(null);
@@ -103,6 +115,11 @@ export default function HomeMap({ variant = "home" }) {
   const camRef = useRef(null);          // вид карты перед пересозданием
   const lightRef = useRef(false);       // лёгкий режим (слабое устройство)
   const noteT = useRef(0);
+  const drawPts = useRef([]);           // точки линии, пока область рисуют (пиксели внутри карты)
+  const drawLine = useRef(null);        // <polyline> с этой линией
+  const areaFit = useRef(false);        // область пришла из ссылки: показать её целиком
+  // Имена параметров в адресе страницы: на большой карте короткие, на главной с буквой m (там свои параметры).
+  const QK = screen ? { deal: "deal", max: "max", vf: "verified" } : { deal: "mdeal", max: "mmax", vf: "mverified" };
   const tRef = useRef(t); tRef.current = t;
   const langRef = useRef(lang); langRef.current = lang;
 
@@ -145,6 +162,40 @@ export default function HomeMap({ variant = "home" }) {
     return () => io.disconnect();
   }, []);
 
+  // Ссылка с областью и фильтрами (T-20261129-08): читаем один раз при открытии страницы.
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const d = sp.get(QK.deal), poly = parseArea(sp.get("area"));
+      if (DEALS.includes(d) && d !== "all") { setDeal(d); const m = Number(sp.get(QK.max)) || 0; if (m > 0) setMax(m); }
+      if (sp.get(QK.vf) === "1") setVfOnly(true);
+      if (poly) {
+        setArea(poly); areaFit.current = true;
+        load();
+        if (!screen) setTimeout(() => { try { boxRef.current?.scrollIntoView({ block: "start" }); } catch { /* старый браузер */ } }, 300);
+      }
+    } catch { /* адрес не разобрался: карта без фильтров */ }
+    setUrlReady(true);
+  }, []);
+
+  // Фильтры и область → в адрес страницы (без перезагрузки и без новой записи в истории).
+  useEffect(() => {
+    if (!urlReady) return;
+    try {
+      const u = new URL(window.location.href), sp = u.searchParams;
+      const set = (k, v) => { if (v) sp.set(k, v); else sp.delete(k); };
+      set(QK.deal, deal !== "all" ? deal : "");
+      set(QK.max, deal !== "all" && max ? String(max) : "");
+      set(QK.vf, vfOnly ? "1" : "");
+      set("area", area ? areaToString(area) : "");
+      const next = u.pathname + (sp.toString() ? "?" + sp.toString() : "") + u.hash;
+      if (next !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, "", next);
+    } catch { /* адрес не меняем */ }
+  }, [urlReady, deal, max, vfOnly, area]);
+
+  // Подписка относится к конкретной области и фильтру: поменяли их → ссылку на бота прячем.
+  useEffect(() => { setSub(null); }, [area, deal, max]);
+
   // Tati: «покажи на карте».
   useEffect(() => {
     const h = (e) => {
@@ -167,9 +218,11 @@ export default function HomeMap({ variant = "home" }) {
         const usd = usdOf(p, rate);
         if (!usd || usd > max) return false;
       }
+      if (vfOnly && !p.vf) return false;
+      if (area && !inArea(p.lat, p.lng, area)) return false;
       return true;
     });
-  }, [pts, deal, max, pick, rate]);
+  }, [pts, deal, max, pick, rate, vfOnly, area]);
 
   // Объявления → дома. Ключ дома: здание (b: — из базы или найденное на карте в этом сеансе), иначе сама точка (c:, ~10 м).
   const houses = useMemo(() => {
@@ -216,6 +269,55 @@ export default function HomeMap({ variant = "home" }) {
       const line = (street + (house ? ", " + house : "")).trim();
       if (line) setCard((c) => (c && c.at === at ? { ...c, title: line } : c));
     } catch { /* останется общий заголовок */ }
+  }
+
+  // ── Область на карте (T-20261129-08 п. 4) ──
+  // Пока рисуют, поверх карты лежит прозрачный слой: он забирает палец и мышь, карта не двигается.
+  const drawXY = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const drawShow = () => { if (drawLine.current) drawLine.current.setAttribute("points", drawPts.current.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")); };
+  function drawStart(e) {
+    if (e.button != null && e.button > 0) return;
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* захват не обязателен */ }
+    drawPts.current = [drawXY(e)];
+    drawShow();
+  }
+  function drawMove(e) {
+    const pts = drawPts.current;
+    if (!pts.length) return;
+    const p = drawXY(e), l = pts[pts.length - 1];
+    if (Math.hypot(p[0] - l[0], p[1] - l[1]) < 3) return;
+    pts.push(p);
+    drawShow();
+  }
+  function drawEnd() {
+    const raw = drawPts.current;
+    drawPts.current = [];
+    drawShow();
+    if (!raw.length) return;
+    const map = mapRef.current;
+    const line = simplifyLine(raw, 3);
+    if (!map || line.length < 3 || ringArea(line) < 900) { say(tRef.current("hm_draw_small")); return; } // меньше 30×30 пикселей = случайное касание
+    let poly;
+    try { poly = line.map(([x, y]) => { const ll = map.unproject([x, y]); return [Math.round(ll.lng * 1e5) / 1e5, Math.round(ll.lat * 1e5) / 1e5]; }); } catch { return; }
+    setArea(poly);
+    setDrawing(false);
+    setPick(null);
+    clearTimeout(noteT.current); setNote("");
+  }
+  function clearArea() { setArea(null); setDrawing(false); closeCard(); }
+  async function subscribeArea() {
+    if (!area || (sub && sub.st === "busy")) return;
+    setSub({ st: "busy" });
+    try {
+      const r = await fetch("/api/map-subscribe", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ area: areaToString(area), deal: deal === "all" ? "" : deal, max: deal === "all" ? 0 : max, lang }),
+      });
+      const j = await r.json();
+      if (!j || !j.ok || !/^https:\/\/t\.me\//.test(String(j.url || ""))) throw new Error("bad");
+      setSub({ st: "ok", url: j.url });
+    } catch { setSub({ st: "err" }); }
   }
 
   // Клик по зданию: подсветить контур и показать объявления этого дома (или «нет объявлений»).
@@ -453,6 +555,11 @@ export default function HomeMap({ variant = "home" }) {
           // Невидимый слой: без слоя Mapbox не считает источник нужным и не строит кластеры.
           map.addLayer({ id: "hm-l", type: "circle", source: SRC, paint: { "circle-radius": 1, "circle-opacity": 0 } });
         } catch { return; }
+        try { // нарисованная область: заливка и пунктирный контур
+          map.addSource(AREA_SRC, { type: "geojson", data: EMPTY_FC });
+          map.addLayer({ id: "hm-area-f", type: "fill", source: AREA_SRC, paint: { "fill-color": "#C9A961", "fill-opacity": 0.14 } });
+          map.addLayer({ id: "hm-area-l", type: "line", source: AREA_SRC, paint: { "line-color": "#01274B", "line-width": 2.5, "line-dasharray": [2, 1.5] } });
+        } catch { /* без контура: фильтр по области всё равно работает */ }
         addBuildingLayers(map, { allow3d: () => allow.v });
         if (lightRef.current) simplifyStyle(map);
         try { map.setLanguage(langRef.current); } catch { /* подписи по умолчанию */ }
@@ -492,6 +599,19 @@ export default function HomeMap({ variant = "home" }) {
     housesRef.current = houses;
     if (mapOk) draw();
   }, [houses, mapOk]);
+
+  // Контур области на карте; область из ссылки показываем целиком.
+  useEffect(() => {
+    const map = mapRef.current, gl = glRef.current;
+    if (!mapOk || !map) return;
+    const src = map.getSource(AREA_SRC);
+    if (!src) return;
+    try { src.setData(area ? { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...area, area[0]]] } } : EMPTY_FC); } catch { return; }
+    if (area && areaFit.current && gl) {
+      areaFit.current = false;
+      try { const bb = new gl.LngLatBounds(); area.forEach((p) => bb.extend(p)); map.fitBounds(bb, { padding: 60, maxZoom: 17, duration: 0 }); } catch { /* вид по умолчанию */ }
+    }
+  }, [area, mapOk]);
 
   const prices = deal === "all" ? [] : PRICES[deal];
   const pickMissing = pick ? pick.length - shown.length : 0;
@@ -535,6 +655,20 @@ export default function HomeMap({ variant = "home" }) {
                 </select>
               </label>
             )}
+            <div className="hm-chips hm-tools">
+            <button type="button" className={"hm-chip hm-vf" + (vfOnly ? " on" : "")} aria-pressed={vfOnly} onClick={() => { setVfOnly((v) => !v); closeCard(); }}>✓ {t("f_verified")}</button>
+            {area
+              ? <button type="button" className="hm-chip on" onClick={clearArea}>✕ {t("hm_draw_clear")}</button>
+              : <button type="button" className={"hm-chip" + (drawing ? " on" : "")} aria-pressed={drawing} disabled={!mapOk} onClick={() => { closeCard(); setDrawing((d) => !d); }}>{drawing ? t("hm_draw_cancel") : "✎ " + t("hm_draw")}</button>}
+            {area && (
+              <span className="hm-area">
+                {sub && sub.st === "ok"
+                  ? <><a className="hm-chip hm-gold" href={sub.url} target="_blank" rel="noopener noreferrer">{t("hm_area_sub_open")}</a><span className="hm-area-note">{t("hm_area_sub_note")}</span></>
+                  : <button type="button" className="hm-chip hm-gold" disabled={!!sub && sub.st === "busy"} onClick={subscribeArea}>🔔 {t("hm_area_sub")}</button>}
+                {sub && sub.st === "err" && <span className="hm-area-note" role="alert">{t("hm_area_sub_err")}</span>}
+              </span>
+            )}
+            </div>
           </>
         )}
         {state === "ready" && <span className="hm-n">{t("hm_n").replace("{n}", shown.length)}</span>}
@@ -549,6 +683,14 @@ export default function HomeMap({ variant = "home" }) {
           </div>
         )}
         {note && <div className="hm-note" role="status">{note}</div>}
+        {drawing && mapOk && (
+          <>
+            <div className="hm-draw" onPointerDown={drawStart} onPointerMove={drawMove} onPointerUp={drawEnd} onPointerCancel={drawEnd}>
+              <svg aria-hidden="true"><polyline ref={drawLine} points="" /></svg>
+            </div>
+            {!note && <div className="hm-draw-hint" role="status">{t("hm_draw_hint")}</div>}
+          </>
+        )}
         {card && (
           <div className="map-card hm-card" role="dialog" aria-label={cardTitle}>
             <div className="mc-head">

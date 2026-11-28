@@ -16,7 +16,7 @@ const slimUnit = (u) => ({
   id: u.id, slug: u.slug, deal: u.deal, type: u.type, rooms: u.rooms, area: u.area, floor: u.floor,
   price: u.price, priceNum: u.priceNum, currency: u.currency, perM2: u.perM2, per: u.per,
   unit_image: u.unit_image, photos: Array.isArray(u.photos) ? u.photos.slice(0, 3) : [],
-  created_at: u.created_at, year: u.year, managed: u.managed, boost: u.boost, complex: u.complex, img: u.img,
+  created_at: u.created_at, year: u.year, managed: u.managed, boost: u.boost, complex: u.complex, img: u.img, verifiedAt: u.verifiedAt,
 });
 const slimBuilding = (b) => ({
   slug: b.slug, name: b.name, name_en: b.name_en, name_ka: b.name_ka, district: b.district, kind: b.kind,

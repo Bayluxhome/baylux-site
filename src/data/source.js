@@ -8,7 +8,7 @@ import { unstable_cache } from "next/cache";
 import { assessCoords, CITY_CENTER } from "@/lib/geo";
 import { normDeal, normType } from "@/lib/classify";
 import { PHONE } from "@/config";
-import { rowTier, isParsedRow, parserMaxDays, isOwnUnit } from "@/lib/tier";
+import { rowTier, isParsedRow, parserMaxDays, isOwnUnit, verifiedAtRow } from "@/lib/tier";
 
 const KIND_COMPLEX = /жк|новострой|комплекс|complex/i;
 
@@ -148,6 +148,7 @@ function groupRows(rows) {
       perM2,
       boost,
       tier, // старшинство источника САМОГО объявления: 4 наши, 3 собственник, 2 агент вручную, 1 парсинг/пачка
+      verifiedAt: verifiedAtRow(r, tier, parsed), // «Проверено Baylux» (T-20261129-08): когда подтверждена актуальность
       parsed, // пришло загрузчиком парсера (T-20261129-01): Tati, подписки, «Свежие» и счётчик главной его не показывают
       about: cleanDesc(r.about),
       lang: r.lang || "ru",

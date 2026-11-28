@@ -20,7 +20,7 @@ const slimUnit = (u, nPhotos) => ({
   id: u.id, slug: u.slug, deal: u.deal, type: u.type, rooms: u.rooms, area: u.area, floor: u.floor,
   price: u.price, priceNum: u.priceNum, currency: u.currency, perM2: u.perM2, per: u.per,
   unit_image: u.unit_image, photos: Array.isArray(u.photos) ? u.photos.slice(0, nPhotos) : [],
-  created_at: u.created_at, year: u.year, managed: u.managed, boost: u.boost, complex: u.complex,
+  created_at: u.created_at, year: u.year, managed: u.managed, boost: u.boost, complex: u.complex, verifiedAt: u.verifiedAt,
 });
 // Для карты/карточек домов — по одному фото на объект (2000+ объектов × URL — это самый тяжёлый
 // кусок страницы); для «свежих» карточек — три, там листается лента.

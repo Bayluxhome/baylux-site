@@ -8,6 +8,19 @@ export function rowTier(r) {
   if (!r?.batch_id && !r?.source_url) return bxMail ? 4 : (r?.seller_type === "agent" ? 2 : 3);
   return r?.owner_email && !bxMail ? 2 : 1;
 }
+// «Проверено Baylux» (T-20261129-08): когда актуальность объявления подтверждена последний раз, ISO-строка или "".
+//   собственник ответил боту «актуально» (actual_answer = yes) → actual_answered_at;
+//   собственник сам подал или поднял объявление (tier 3) и ручная выкладка Baylux (tier 4) → created_at / bumped_at;
+//   агент вручную (tier 2) → только ответ «актуально»; парсинг отметку не получает никогда.
+// Срок жизни отметки (14 дней) считает lib/verified.js.
+export function verifiedAtRow(r, tier, parsed) {
+  if (parsed || !(tier >= 2)) return "";
+  const ts = [];
+  const add = (v) => { const t = Date.parse(v || ""); if (Number.isFinite(t)) ts.push(t); };
+  if (String(r?.actual_answer || "") === "yes") add(r.actual_answered_at);
+  if (tier >= 3) { add(r?.created_at); add(r?.bumped_at); }
+  return ts.length ? new Date(Math.max(...ts)).toISOString() : "";
+}
 // Парсинг = объявление, пришедшее загрузчиком из чужих групп (есть ссылка на исходный пост). Объекты в управлении Baylux не парсинг.
 export const isParsedRow = (r) => !!String(r?.source_url || "").trim() && !r?.managed_by_baylux;
 

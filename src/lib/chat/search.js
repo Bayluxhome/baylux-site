@@ -9,6 +9,8 @@
 import { formatAddress } from "../address.js";
 import { findLandmark, distanceM } from "../../data/landmarks.js";
 import { findDistrict, inPolygon, distToPolygonM } from "../../data/districts.js";
+import { parseArea } from "../geo/area.js";
+import { verifiedDays } from "../verified.js";
 
 // ── Поиск «возле ориентира» (T-20261128-08) ──
 // Точка объявления: своя, иначе точка дома. Нет координат → в поиске по расстоянию не участвует.
@@ -316,6 +318,7 @@ export function toCard(u, rate, lang = "ru") {
     floor: u.floor && u.floor !== "—" ? String(u.floor) : "",
     new_building: isNew(u),
     sea: seaScore(u) > 0,
+    ...(verifiedDays(u) != null ? { verified: true } : {}), // «Проверено Baylux»: актуальность подтверждена не позднее 14 дней назад
     url: `/property/${u.slug}`,
   };
 }
@@ -371,6 +374,8 @@ function filterUnits(units, q, rate) {
   // Объявление с «общей» (заведомо условной) точкой по расстоянию не ищем вовсе: его место на карте неизвестно.
   if (q.nearPt && !(q.zone && !Number.isFinite(q.nearR))) list = list.filter((u) => { if (u.geo && u.geo.why === "shared") return false; const d = q.distOf(u); return d != null && d <= (q.nearR || Infinity); });
   if (deal === "daily") list = list.filter((u) => ["apartment", "house"].includes(unitCat(u.type)));
+  // Область, нарисованная на карте (T-20261129-08 п. 4, подписка «на эту область»): точка объявления внутри контура.
+  if (q.poly) list = list.filter((u) => { const p = unitPt(u); return !!p && !isRough(u) && inPolygon(p.lat, p.lng, q.poly); });
   if (cities.length && !q.nearPt) { // при поиске от ориентира место задаёт расстояние, а не город в базе
     list = list.filter((u) => {
       const d = u.building?.district || "";
@@ -569,7 +574,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   const byPpm = (ppmMax > 0 || ppmMin > 0) && sortArg !== "price_asc" && sortArg !== "price_desc" || sortArg === "ppm_asc";
   const sort = SORTS.has(sortArg) ? sortArg : (byPpm ? "ppm_asc" : "");
 
-  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
+  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, poly: parseArea(a.area), a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
   let { list, relaxed } = filterUnits(units, q0, rate);
   const exactTotal = list.length;
   let used = q0;
@@ -626,7 +631,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     }
     return c;
   });
-  const res = { total: list.length, shown: items.length, sort: sort || "recommended", items, relaxed, catalog_url: link.url, catalog_exact: link.exact && !used.nearPt && !used.zone && !relaxed.length && !widened.length && !["office", "commercial"].includes(used.type) && cities.length <= 1 && !dTowns.length };
+  const res = { total: list.length, shown: items.length, sort: sort || "recommended", items, relaxed, catalog_url: link.url, catalog_exact: link.exact && !used.nearPt && !used.zone && !used.poly && !relaxed.length && !widened.length && !["office", "commercial"].includes(used.type) && cities.length <= 1 && !dTowns.length };
   if (featKeys.length || featUnknown.length) {
     // Признаки не фильтруют выдачу: в объявлениях их почти не указывают (газ ~2%, ЦО ~1%).
     const allYes = featKeys.length ? list.filter((u) => { const s = fst.get(u); return s && s.yes.length === featKeys.length; }).length : 0;

@@ -7,6 +7,7 @@ import FavButton from "@/components/FavButton";
 import { useLang } from "@/components/LangContext";
 import { typeLabel, cityLabel, translitAddress, formatDate } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
+import { verifiedDays } from "@/lib/verified";
 
 // Русское склонение для бейджа дублей: 1 дубль / 2-4 дубля / 5+ дублей (en/ka — формы совпадают).
 function dupePluralKey(n) {
@@ -58,7 +59,8 @@ export default function PropertyCard({ unit, qs = "", onMap = false }) {
   const bname = b.complex ? `${b.complex}, ${addr}` : addr;
   const photos = unit.photos && unit.photos.length > 1 ? unit.photos : null;
   const sqm = t("sqm");
-  const priceSuffix = unit.deal === "rent" ? t("ps_rent") : unit.deal === "daily" ? t("ps_daily") : "";
+  const priceSuffixOf = (d) => (d === "rent" ? t("ps_rent") : d === "daily" ? t("ps_daily") : "");
+  const priceSuffix = priceSuffixOf(unit.deal);
   const perWord = unit.deal === "rent" ? t("per_rent") : unit.deal === "daily" ? t("per_daily") : "";
   const alt = `${ty}, ${unit.area} ${sqm} — ${bname}`;
   const hasFloor = unit.floor && unit.floor !== "—";
@@ -84,6 +86,11 @@ export default function PropertyCard({ unit, qs = "", onMap = false }) {
   ];
   const fav = { slug: unit.slug, href: `/property/${unit.slug}`, title: `${ty}${unit.rooms ? `, ${unit.rooms} ${rs}` : ""}, ${unit.area} м²`, sub: `📍 ${district} · ${bname}`, price: unit.price, img: unit.img };
   const hasPoint = Number.isFinite(b.lat) && Number.isFinite(b.lng);
+  // T-20261129-08: «Проверено Baylux» (актуальность подтверждена не позднее 14 дней) и оценка цены (её считает страница: unit.market).
+  const vd = unit.verifiedDays !== undefined ? unit.verifiedDays : verifiedDays(unit);
+  const vfTitle = vd == null ? "" : vd === 0 ? t("vf_today") : t("vf_ago").replace("{n}", vd);
+  const mk = unit.market && unit.market.level ? unit.market : null;
+  const mkHint = mk ? t("mk_hint").replace("{scope}", t("mk_scope_" + mk.scope)).replace("{x}", fmtMoney(mk.median, "USD") + (mk.per === "m2" ? " / " + sqm : priceSuffixOf("rent"))).replace("{n}", mk.n) : "";
   const showOnMap = (e) => {
     e.preventDefault(); e.stopPropagation();
     window.dispatchEvent(new CustomEvent("bx:showOnMap", { detail: { building: b.slug, unit: unit.slug } }));
@@ -103,6 +110,7 @@ export default function PropertyCard({ unit, qs = "", onMap = false }) {
           <Image src={unit.img} alt={alt} fill sizes="(max-width:560px) 100vw, 360px" style={{ objectFit: "cover" }} />
         )}
         <span className={"badge " + DEAL_CLASS[unit.deal]}>{t("deal_" + unit.deal)}</span>
+        {vd != null && <span className="vf-badge" title={vfTitle}>✓ {t("vf_badge")}</span>}
         {unit.managed && unit.deal !== "sale" && <span className="managed-badge">🏠 {t("managed_badge")}</span>}
         {dupeText && <span className="dupe-badge">{dupeText}</span>}
         {photos && (photos.length <= 7
@@ -125,6 +133,7 @@ export default function PropertyCard({ unit, qs = "", onMap = false }) {
             ? <span className="perm"><span className="bx-price" data-num={unit.perM2} data-cur={unit.currency}>{fmtMoney(unit.perM2, unit.currency)}</span> {t("per_m2")}</span>
             : null}
         </div>
+        {mk && <div className="mk-row"><span className={"mk-chip mk-" + mk.level} title={mkHint}>{t("mk_" + mk.level)}</span></div>}
         <div className="cspecs">
           {specs.map((s, i) => <span className="cspec" key={i}>{s.ic}{s.txt}</span>)}
         </div>
