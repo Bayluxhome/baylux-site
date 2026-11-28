@@ -6,6 +6,7 @@ import AdminEdit from "@/components/AdminEdit";
 import { DEAL_LABEL, fmtMoney, isCoast } from "@/data/data";
 import { findUnit, buildingForDeadUnit } from "@/data/source";
 import { slugify } from "@/data/sheet";
+import { AMEN_ICON } from "@/lib/amenities";
 import { getRealtorForSlug } from "@/data/realtors";
 import LeadButton from "@/components/LeadButton";
 import TelegramContactButton from "@/components/TelegramContactButton";
@@ -162,7 +163,7 @@ export default async function PropertyPage({ params, searchParams }) {
           {((u.amenities && u.amenities.length) || u.noCommission) && (
             <div className="amen-row pp-amen">
               {u.noCommission && <span className="amen-tag on amen-nc">✓ {t("f_noCommission")}</span>}
-              {(u.amenities || []).map((a) => <span key={a} className="amen-tag">{amenLabel(lang, a)}</span>)}
+              {(u.amenities || []).map((a) => <span key={a} className="amen-tag">{AMEN_ICON[a] ? <span aria-hidden="true">{AMEN_ICON[a]} </span> : null}{amenLabel(lang, a)}</span>)}
             </div>
           )}
           <div className="pp-desc">

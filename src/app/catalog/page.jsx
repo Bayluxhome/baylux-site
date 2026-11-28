@@ -8,6 +8,7 @@ import { stripPrivate } from "@/lib/privacy";
 import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, cityLabel, amenLabel } from "@/lib/dict";
+import { CATALOG_AMENITIES } from "@/lib/amenities";
 
 export const revalidate = 300;
 
@@ -74,7 +75,7 @@ const SORTS = [
   { key: "area_asc", lk: "sort_area_asc" },
   { key: "area_desc", lk: "sort_area_desc" },
 ];
-const AMENITIES = ["Мебель", "Балкон", "Терраса", "Парковка", "Ремонт «евро»", "Кондиционер", "Лифт"];
+const AMENITIES = CATALOG_AMENITIES; // общий список: lib/amenities.js (T-20261128-07 п. 1)
 const priceVal = (u) => u.priceNum || (parseInt(String(u.price || "").replace(/[^\d]/g, ""), 10) || 0);
 
 export default async function CatalogPage({ searchParams }) {

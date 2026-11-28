@@ -66,6 +66,7 @@ export async function createSubscription(db, input, ctx = {}) {
 const TXT = {
   ru: {
     subscribed: "Вы подписались на подборки Baylux. Отписаться: /stop",
+    channel: "Новые объявления собственников и наши объекты выходят в канале:",
     first: "Подборка по вашему запросу:",
     none: "Сейчас точных совпадений нет. Как только появятся подходящие варианты, пришлю их сюда.",
     coll: "Ваша подборка на сайте:",
@@ -75,6 +76,7 @@ const TXT = {
   },
   en: {
     subscribed: "You have subscribed to Baylux selections. Unsubscribe: /stop",
+    channel: "New listings from owners and our own properties are posted in the channel:",
     first: "Selection for your request:",
     none: "No exact matches right now. As soon as suitable options appear, I will send them here.",
     coll: "Your selection on the website:",
@@ -84,6 +86,7 @@ const TXT = {
   },
   ka: {
     subscribed: "თქვენ გამოიწერეთ Baylux-ის შერჩევები. გამოწერის გაუქმება: /stop",
+    channel: "მესაკუთრეების ახალი განცხადებები და ჩვენი ობიექტები ქვეყნდება არხზე:",
     first: "შერჩევა თქვენი მოთხოვნით:",
     none: "ზუსტი შესაბამისობა ახლა არ არის. შესაფერისი ვარიანტების გამოჩენისთანავე აქ გამოგიგზავნით.",
     coll: "თქვენი შერჩევა საიტზე:",
@@ -141,6 +144,8 @@ export async function handleSubscribeStart(deps, msg, token) {
   const units = await deps.loadUnits();
   const { text, count } = firstSelectionText({ ...sub, ...upd }, units, deps);
   await send(chat, text);
+  // Бот не может сам подписать человека на канал: даём ссылку (канал по городу запроса).
+  try { const ch = deps.channelUrl ? deps.channelUrl(sub.query?.city) : ""; if (ch) await send(chat, esc(L(sub.lang).channel) + " " + ch); } catch { /* ссылка на канал не обязательна */ }
   return { ok: true, count };
 }
 

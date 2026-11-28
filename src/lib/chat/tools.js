@@ -3,6 +3,7 @@
 //   create_collection — подборка в таблице collections (lib/collections.js), ссылка /c/<token>;
 //   create_lead       — заявка тем же путём, что /api/lead: запись в leads → deliverLead (Telegram).
 //   telegram_subscribe — подписка на подборки в Telegram (lib/chat/subscribe.js), кнопка с deep link в виджете.
+import { canonAmenity } from "@/lib/amenities";
 import { supa } from "@/lib/supabase";
 import { getUnitsForSearch, invalidateBuildingsIfBad } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
@@ -209,7 +210,8 @@ export function runOwnerDraft(input, ctx) {
     floor: String(input.floor || "").trim().slice(0, 20),
     term: String(input.term || "").trim().slice(0, 80),
     available_from: String(input.available_from || "").trim().slice(0, 40),
-    amenities: (Array.isArray(input.amenities) ? input.amenities : []).map((a) => String(a).trim().slice(0, 40)).filter(Boolean).slice(0, 12),
+    // Удобства приводим к общему списку (lib/amenities.js): тогда они работают в фильтре каталога и в поиске Tati.
+    amenities: [...new Set((Array.isArray(input.amenities) ? input.amenities : []).map(canonAmenity).filter(Boolean))].slice(0, 18),
     description: String(input.description || "").trim().slice(0, 1500),
   };
   return { ok: true, note: "Карточка объявления показана посетителю под твоим ответом. Коротко скажи: проверьте карточку, добавьте фото и подтвердите номер кнопкой под ней. Не говори, что объявление уже опубликовано. Телефон текстом не проси." };

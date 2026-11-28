@@ -1,9 +1,10 @@
+import { AMENITIES } from "@/lib/amenities";
 import { supa } from "@/lib/supabase";
 import { slugify, cleanAddress } from "@/data/sheet";
 import { translateDescriptions, translateNames } from "@/lib/translate";
 import { watermarkBuffer } from "@/lib/watermarkServer";
 import { GE_CITIES } from "@/data/data";
-import { cityLabel } from "@/lib/dict";
+import { cityLabel, amenLabel } from "@/lib/dict";
 import { SITE_URL, channelForCity } from "@/config";
 import { revalidateListings, revalidateRealtors } from "@/lib/cache";
 import { geocodeInCity } from "@/lib/geocode";
@@ -53,12 +54,9 @@ const TYPES_L = {
   en: ["Apartment", "Studio", "House", "Commercial", "Office", "Land plot", "Garage"],
   ka: ["ბინა", "სტუდია", "სახლი", "კომერციული", "ოფისი", "მიწის ნაკვეთი", "გარაჟი"],
 };
-const AMEN_C = ["Мебель", "Балкон", "Терраса", "Парковка", "Ремонт «евро»", "Без ремонта", "Кондиционер", "Лифт"];
-const AMEN_L = {
-  ru: AMEN_C,
-  en: ["Furniture", "Balcony", "Terrace", "Parking", "Renovated", "No renovation", "Air conditioning", "Elevator"],
-  ka: ["ავეჯი", "აივანი", "ტერასა", "პარკინგი", "ევრორემონტი", "რემონტის გარეშე", "კონდიციონერი", "ლიფტი"],
-};
+// Удобства: общий список сайта (lib/amenities.js, T-20261128-07 п. 1), подписи из словаря.
+const AMEN_C = AMENITIES;
+const AMEN_L = { ru: AMENITIES, en: AMENITIES.map((a) => amenLabel("en", a)), ka: AMENITIES.map((a) => amenLabel("ka", a)) };
 // localized label -> канон (ищем по всем языкам)
 function canon(catL, catC, text) {
   const low = String(text || "").trim().toLowerCase();
@@ -508,6 +506,7 @@ async function onMessage(msg) {
     const deps = {
       db: supa, siteUrl: SITE, rate: await getUsdGel().catch(() => 2.7),
       loadUnits: async () => (await getOwnUnits()).map(stripPrivate), // подборка подписчику: без парсинга (T-20261129-01)
+      channelUrl: (city) => channelForCity(city)?.url || "", // после подписки зовём в канал (решение Дмитрия 28.11 23:54)
       send: (chat_id, html) => tg("sendMessage", { chat_id, text: html, parse_mode: "HTML", disable_web_page_preview: true }),
     };
     try {

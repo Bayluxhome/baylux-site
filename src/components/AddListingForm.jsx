@@ -8,7 +8,7 @@ import { GE_CITIES } from "@/data/data";
 
 const DEALS = ["sale", "rent", "daily"];
 const TYPES = ["Квартира", "Студия", "Дом", "Коммерция", "Офис", "Участок", "Гараж"];
-const AMENITIES = ["Мебель", "Балкон", "Терраса", "Парковка", "Ремонт «евро»", "Без ремонта", "Кондиционер", "Лифт"];
+import { AMENITIES, AMEN_ICON } from "@/lib/amenities";
 // Города — из единого справочника (раньше здесь был свой список из 6 городов, и объявление
 // нельзя было разместить, например, в Кобулети, хотя в каталоге такой фильтр был).
 const CITIES = GE_CITIES.map((c) => c.name);
@@ -288,7 +288,7 @@ export default function AddListingForm({ initial, editId }) {
         <div className="af-lbl">{t("af_amen")}</div>
         <div className="amen-row">
           {AMENITIES.map((a) => (
-            <button type="button" key={a} className={"amen-tag" + (amenities.includes(a) ? " on" : "")} onClick={() => toggleAmenity(a)}>{amenLabel(lang, a)}</button>
+            <button type="button" key={a} className={"amen-tag" + (amenities.includes(a) ? " on" : "")} aria-pressed={amenities.includes(a)} onClick={() => toggleAmenity(a)}><span aria-hidden="true">{AMEN_ICON[a]} </span>{amenLabel(lang, a)}</button>
           ))}
         </div>
       </div>

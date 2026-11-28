@@ -41,6 +41,8 @@ export async function postToChannel(row, channel) {
   const bits = [`📐 ${row.area || 0} м²`];
   if (row.rooms) bits.push(`🛏 ${row.rooms} комн.`);
   if (row.floor && row.floor !== "—") bits.push(`🏢 этаж ${esc(row.floor)}`);
+  // Удобства в посте (T-20261128-07 п. 4): первые шесть из объявления.
+  const amen = (Array.isArray(row.amenities) ? row.amenities : String(row.amenities || "").split(",")).map((x) => String(x).trim()).filter(Boolean).slice(0, 6).join(", ");
   const about = (row.about || "").trim();
   const aboutShort = about.length > 380 ? about.slice(0, 380).trim() + "…" : about;
   const tag = (s) => "#" + String(s || "").replace(/[^\p{L}\p{N}]/gu, "");
@@ -52,8 +54,10 @@ export async function postToChannel(row, channel) {
     `${bits.join(" · ")}\n` +
     `📞 ${esc(row.contact || "по запросу")}\n` +
     `✈️ @${esc(row.tg_username || "bayluxhome")}\n` +
+    (amen ? `🏷 ${esc(amen)}\n` : "") +
     (aboutShort ? `\n${esc(aboutShort)}\n` : "") +
     `\n🔗 <a href="${unitLink(row)}">Открыть на сайте Baylux</a>` +
+    `\n🔔 <a href="${SITE_URL}">Подписаться на новые варианты по своему запросу</a>` +
     (tags ? `\n\n${tags}` : "");
   const photos = Array.isArray(row.photos) ? row.photos.slice(0, 10) : [];
   try {
