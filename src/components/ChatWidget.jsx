@@ -83,6 +83,17 @@ export default function ChatWidget({ enabled = false }) {
   const conv = useRef("");
   const endRef = useRef(null);
   const loaded = useRef(false);
+  // На главной с большой карточкой Tati (TatiHome) маленькая кнопка не нужна: разговор тот же (общая история).
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const on = (e) => {
+      setHidden(!!e.detail);
+      if (!e.detail) { const h = loadHist(); if (h) { conv.current = h.id; setMsgs(h.msgs); } } // подхватываем разговор с главной
+    };
+    window.addEventListener("bx:tati-home", on);
+    if (window.__bxTatiHome) setHidden(true);
+    return () => window.removeEventListener("bx:tati-home", on);
+  }, []);
 
   useEffect(() => {
     try {
@@ -100,7 +111,7 @@ export default function ChatWidget({ enabled = false }) {
   useEffect(() => { if (!loaded.current) return; try { sessionStorage.setItem("bxChatOpen", open ? "1" : "0"); } catch { /* нет sessionStorage */ } }, [open]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs, busy, open]);
 
-  if (!show) return null;
+  if (!show || hidden) return null;
 
   function fresh() {
     if (busy) return;

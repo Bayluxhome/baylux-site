@@ -6,7 +6,7 @@
 // Ключ только из process.env.ANTHROPIC_API_KEY (вносится в Vercel). Нет ключа → ответ-заглушка.
 // Модель видит только публичную выдачу через инструменты (lib/chat/tools.js), без контактов собственников.
 import { randomBytes } from "crypto";
-import { SYSTEM_PROMPT, TOOLS } from "@/lib/chat/prompt";
+import { SYSTEM_PROMPT, TOOLS, OWNER_TOOL } from "@/lib/chat/prompt";
 import { runTool, subscriptionsAvailable } from "@/lib/chat/tools";
 import { LIMITS, checkRate, ipOf, logTurn, isTestRequest } from "@/lib/chat/guard";
 import { fixMixedScript } from "@/lib/chat/text";
@@ -74,8 +74,17 @@ const SYSTEM = [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "eph
 
 // Один вызов Claude с таймаутом; при перегрузке/сетевой ошибке/таймауте до двух повторов (1,5 с и 3 с,
 // или сколько просит retry-after, не больше 6 с), пока укладываемся в общий срок deadline.
-async function callClaude(key, { messages, tools, maxTokens, noTools, deadline }) {
-  const body = { model: MODEL, max_tokens: maxTokens, system: SYSTEM, tools, messages };
+// Главная с Tati (T-20261128-06): кнопка режима над полем ввода. Короткая приписка к промту
+// отдельным блоком (после кэшируемого), чтобы кэш основного промта не сбрасывался.
+const MODE_HINT = {
+  rent: "Посетитель на главной выбрал «Снять»: он ищет жильё в аренду (deal=rent или daily, уточни).",
+  buy: "Посетитель на главной выбрал «Купить»: он ищет жильё для покупки (deal=sale).",
+  let: "Посетитель на главной выбрал «Сдать»: он собственник и хочет сдать жильё. Действуй по правилу 17.",
+  sell: "Посетитель на главной выбрал «Продать»: он собственник и хочет продать жильё. Действуй по правилу 17.",
+};
+
+async function callClaude(key, { messages, tools, maxTokens, noTools, deadline, extra }) {
+  const body = { model: MODEL, max_tokens: maxTokens, system: extra ? [...SYSTEM, { type: "text", text: extra }] : SYSTEM, tools, messages };
   if (noTools) body.tool_choice = { type: "none" }; // последний раунд: только текст, без новых вызовов
   let lastErr, wait = 1500;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -130,6 +139,20 @@ function fallbackReply(found, lang) {
   lines.push(f.ask);
   return lines.join("\n");
 }
+// Для чата на главной: карточки найденных объектов (публичные поля + фото) и черновик объявления собственника.
+function homeExtras(found, ctx) {
+  const out = {};
+  if (found && found.name === "search_listings" && Array.isArray(found.out?.items)) {
+    out.cards = found.out.items.slice(0, 5).map((c) => ({
+      id: String(c.id), title: c.title || "", price: c.price || "", address: [c.address, c.city].filter(Boolean).join(", "),
+      url: String(c.url || "").replace(/^https?:\/\/[^/]+/, ""), img: ctx.cardImg?.get(String(c.id)) || "",
+    }));
+    if (found.out.catalog_url) out.catalogUrl = String(found.out.catalog_url).replace(/^https?:\/\/[^/]+/, "");
+    out.total = found.out.total ?? null;
+  }
+  if (ctx.ownerDraft) out.draft = ctx.ownerDraft;
+  return out;
+}
 // Аргументы вызовов для журнала (без create_lead: там контакт клиента).
 const callLog = (name, input) => name === "create_lead" ? name : `${name} ${JSON.stringify(input || {}).slice(0, 220)}`;
 
@@ -160,17 +183,21 @@ export async function POST(req) {
     if (!key) return Response.json({ ok: true, reply: STUB[lang], conversationId, stub: true });
 
     // userText — для правила «N+1» в поиске; flags — сбои каталога/инструментов для журнала (fix8).
-    const ctx = { shownIds: new Set(), allowAnyPublished: true, leadCreated: false, lang, subscribeUrl: null, test, userText, flags: [] };
+    // home=true — чат на главной (TatiHome): умеет показывать карточки объектов и карточку объявления собственника.
+    const home = body.home === true;
+    const extra = home ? (MODE_HINT[body.mode] || "") : "";
+    const ctx = { shownIds: new Set(), allowAnyPublished: true, leadCreated: false, lang, subscribeUrl: null, test, userText, flags: [], cardImg: home ? new Map() : null, ownerDraft: null };
     ctxRef = ctx;
     // Нет таблицы chat_subscriptions → инструмента подписки у модели нет, подписку не предлагает.
-    const tools = (await subscriptionsAvailable()) ? TOOLS : TOOLS.filter((t) => t.name !== "telegram_subscribe");
+    let tools = (await subscriptionsAvailable()) ? TOOLS : TOOLS.filter((t) => t.name !== "telegram_subscribe");
+    if (home) tools = [...tools, OWNER_TOOL];
     const maxTokens = MAX_TOKENS[lang] || 900;
     let messages = history;
     let reply = "", stop = "";
     for (let round = 0; round <= LIMITS.TOOL_ROUNDS; round++) {
       // мало времени до потолка — последний раунд сразу без инструментов
       const noTools = round === LIMITS.TOOL_ROUNDS || (round > 0 && deadline - Date.now() < 15000);
-      const res = await callClaude(key, { messages, tools, maxTokens, noTools, deadline });
+      const res = await callClaude(key, { messages, tools, maxTokens, noTools, deadline, extra });
       stop = res.stop_reason || "";
       const blocks = Array.isArray(res.content) ? res.content : [];
       const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
@@ -194,6 +221,7 @@ export async function POST(req) {
     await logTurn({ conversationId, ip, lang, userText, reply, tools: withFlags(calls.length ? calls : usedTools), test, ms, error: empty ? `empty reply (stop=${stop})${fb ? " fallback" : ""}` : null });
     return Response.json({
       ok: true, reply, conversationId, lead: ctx.leadCreated || undefined, subscribe: ctx.subscribeUrl || undefined,
+      ...(home ? homeExtras(lastFound, ctx) : {}),
       ...(test ? { test: true, debug: { ms, tools: usedTools, calls, flags: ctx.flags, stop, lang, testLead: ctx.testLead || null, fallback: !!fb } } : {}),
     });
   } catch (e) {
@@ -202,6 +230,6 @@ export async function POST(req) {
     // Поиск уже был — отдаём найденное без модели, а не «Не получилось ответить».
     const fb = fixMixedScript(noDash(fallbackReply(lastFound, lang)));
     await logTurn({ conversationId, ip, lang, userText, reply: fb, tools: withFlags(calls.length ? calls : usedTools), error: (fb ? "fallback: " : "") + (e?.message || "error"), test, ms });
-    return Response.json({ ok: true, reply: fb || ERR[lang], conversationId, ...(fb ? { fallback: true } : { error: "failed" }), ...(test ? { test: true, debug: { ms, calls, error: String(e?.message || "").slice(0, 300) } } : {}) });
+    return Response.json({ ok: true, reply: fb || ERR[lang], conversationId, ...(fb ? { fallback: true } : { error: "failed" }), ...(ctxRef?.cardImg ? homeExtras(lastFound, ctxRef) : {}), ...(test ? { test: true, debug: { ms, calls, error: String(e?.message || "").slice(0, 300) } } : {}) });
   }
 }

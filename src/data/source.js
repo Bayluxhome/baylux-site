@@ -187,7 +187,7 @@ async function fetchSupabase() {
     for (let page = 0; page < 50; page++) { // потолок 50 000 объектов, с большим запасом
       const data = await loadPage(page * PAGE);
       if (!data.length) break;
-      all.push(...data);
+      all.push(...data.filter((r) => r.is_test !== true)); // тестовые объявления (sql/042) на сайт не попадают даже одобренными
       if (data.length < PAGE) break; // последняя страница
     }
   } catch (e) {

@@ -1,0 +1,513 @@
+"use client";
+// Главная «Tati, ваш персональный риелтор» (T-20261128-06, макет варианта A).
+// Блок: фото Батуми + счётчик + большая карточка Tati (режимы Снять/Купить/Сдать/Продать, поле, скрепка, микрофон)
+// и живой разговор рядом. Разговор общий с маленьким виджетом (localStorage bxChatHist), на других страницах
+// он продолжается в ChatWidget. Пропсы:
+//   count — число объектов на сайте; lab — скрытая страница /admin/tati-lab: объявления создаются с is_test,
+//   заявки помечаются словом ТЕСТ.
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useLang } from "@/components/LangContext";
+import { withLang } from "@/lib/i18nPath";
+import { typeLabel } from "@/lib/dict";
+import { compressImage } from "@/lib/imageCompress";
+
+const HIST_KEY = "bxChatHist";
+const DRAFT_KEY = "bxTatiDraft";
+const HIST_TTL = 7 * 24 * 3600 * 1000;
+const MODES = ["rent", "buy", "let", "sell"];
+const SR_LANG = { ru: "ru-RU", en: "en-US", ka: "ka-GE" };
+const MAX_PHOTOS = 10;
+const MAX_REC_MS = 60000;
+const AVATAR = "/tati-avatar.svg";
+
+const safeUrl = (u) => (typeof u === "string" && /^\/[A-Za-z0-9%_\-./?=&]*$/.test(u) ? u : "");
+const safeImg = (u) => (typeof u === "string" && (/^https:\/\//.test(u) || /^\/[^/]/.test(u)) ? u : "");
+function cleanCards(arr) {
+  return (Array.isArray(arr) ? arr : []).slice(0, 5).map((c) => ({
+    id: String(c?.id || "").slice(0, 100), title: String(c?.title || "").slice(0, 120), price: String(c?.price || "").slice(0, 60),
+    address: String(c?.address || "").slice(0, 160), url: safeUrl(c?.url), img: safeImg(c?.img),
+  })).filter((c) => c.id && c.url);
+}
+function loadHist() {
+  try {
+    const j = JSON.parse(localStorage.getItem(HIST_KEY) || "null");
+    if (!j || !Array.isArray(j.msgs) || !j.ts || Date.now() - j.ts > HIST_TTL) return null;
+    const msgs = j.msgs
+      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(m.voice ? { voice: true } : {}), ...(m.cards ? { cards: cleanCards(m.cards), catalogUrl: safeUrl(m.catalogUrl) } : {}), ...(typeof m.sub === "string" ? { sub: m.sub } : {}) }))
+      .slice(-60);
+    return { id: /^[A-Za-z0-9_-]{8,64}$/.test(String(j.id || "")) ? String(j.id) : "", msgs };
+  } catch { return null; }
+}
+function saveHist(id, msgs) {
+  try {
+    if (!msgs.length) { localStorage.removeItem(HIST_KEY); return; }
+    localStorage.setItem(HIST_KEY, JSON.stringify({ v: 1, id: id || "", ts: Date.now(), msgs: msgs.slice(-60) }));
+  } catch { /* без localStorage разговор живёт до перезагрузки */ }
+}
+function stripMd(s) {
+  return String(s).replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1").replace(/\*\*/g, "").replace(/`([^`\n]+)`/g, "$1").replace(/^\s{0,3}#{1,6}\s+/, "");
+}
+function decodeSafe(s) { try { return decodeURI(s); } catch { return s; } }
+function Reply({ text }) {
+  return String(text).split(/\r?\n/).map((raw, i) => {
+    const body = stripMd(raw);
+    if (!body.trim()) return <div key={i} style={{ height: 6 }} />;
+    const parts = body.split(/(https?:\/\/[^\s)]+)/g);
+    return (
+      <div key={i}>
+        {parts.map((p, k) => /^https?:\/\//.test(p)
+          ? <a key={k} href={p.replace(/[.,;:!?]+$/, "")} target="_blank" rel="noopener" className="th-link">{decodeSafe(p.replace(/[.,;:!?]+$/, "").replace(/^https?:\/\/(www\.)?bayluxhome\.com/, ""))}</a>
+          : <span key={k}>{p}</span>)}
+      </div>
+    );
+  });
+}
+function gePhone(raw) {
+  const s = String(raw || "").replace(/[^\d]/g, "");
+  if (s.startsWith("995") && s.length === 12) return "+" + s;
+  if (s.length === 9) return "+995" + s;
+  return null;
+}
+async function sha256Hex(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    const d = await crypto.subtle.digest("SHA-256", buf);
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch { return ""; }
+}
+
+const IcMic = ({ s = 28 }) => (<svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>);
+const IcClip = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.3 3.3 0 014.7 4.7L10.2 18.7a1.7 1.7 0 01-2.4-2.4L15.5 8.6" /></svg>);
+const IcSend = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>);
+
+export default function TatiHome({ count = 0, lab = false }) {
+  const ctx = useLang() || {};
+  const lang = ["ru", "en", "ka"].includes(ctx.lang) ? ctx.lang : "ru";
+  const t = ctx.t || ((k) => k);
+  const L = (p) => withLang(lang, p);
+
+  const [mode, setMode] = useState("rent");
+  const [msgs, setMsgs] = useState([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [mic, setMic] = useState("idle"); // idle | rec | wait
+  const [hint, setHint] = useState("");
+  const [photos, setPhotos] = useState([]); // [{ file, url }]
+  const [draft, setDraft] = useState(null);
+  const [book, setBook] = useState(null);   // { cards, pick, name, phone, state }
+  const [auth, setAuth] = useState(null);   // { in, name }
+  const [phone, setPhone] = useState("");
+  const [pub, setPub] = useState({ state: "idle", msg: "" }); // idle | wait | busy | done | err
+  const [botUrl, setBotUrl] = useState("");
+
+  const conv = useRef("");
+  const loaded = useRef(false);
+  const voiceNext = useRef(false);
+  const endRef = useRef(null);
+  const chatRef = useRef(null);
+  const inputRef = useRef(null);
+  const fileRef = useRef(null);
+  const rec = useRef(null);
+  const sttOn = useRef(null);
+  const loginTimer = useRef(null);
+  const loginToken = useRef("");
+
+  useEffect(() => {
+    window.__bxTatiHome = true;
+    document.body.classList.add("th-on");
+    window.dispatchEvent(new CustomEvent("bx:tati-home", { detail: true }));
+    const h = loadHist();
+    if (h) { conv.current = h.id; setMsgs(h.msgs); }
+    try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (d && d.deal && Date.now() - (d.ts || 0) < HIST_TTL) { setDraft(d); setMode(d.deal === "sale" ? "sell" : "let"); } } catch { /* нет черновика */ }
+    loaded.current = true;
+    fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).then((j) => setAuth({ in: !!j.in, name: j.name || "" })).catch(() => setAuth({ in: false, name: "" }));
+    fetch("/api/tati/stt", { cache: "no-store" }).then((r) => r.json()).then((j) => { sttOn.current = !!j.on; }).catch(() => { sttOn.current = false; });
+    return () => {
+      window.__bxTatiHome = false;
+      document.body.classList.remove("th-on");
+      window.dispatchEvent(new CustomEvent("bx:tati-home", { detail: false }));
+      clearInterval(loginTimer.current);
+      try { rec.current?.stop?.(); } catch { /* запись уже остановлена */ }
+    };
+  }, []);
+  useEffect(() => { if (loaded.current) saveHist(conv.current, msgs); }, [msgs]);
+  useEffect(() => {
+    if (!loaded.current) return;
+    try { if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, ts: Date.now() })); else localStorage.removeItem(DRAFT_KEY); } catch { /* нет localStorage */ }
+  }, [draft]);
+  // Прокручиваем только окно разговора, а не страницу.
+  useEffect(() => { const el = chatRef.current; if (el && (msgs.length || busy)) el.scrollTop = el.scrollHeight; }, [msgs, busy, book, draft, pub]);
+
+  function fresh() {
+    if (busy) return;
+    conv.current = ""; setMsgs([]); setInput(""); setDraft(null); setBook(null); setPub({ state: "idle", msg: "" });
+    try { localStorage.removeItem(HIST_KEY); } catch { /* нет localStorage */ }
+  }
+
+  async function send(e, preset) {
+    e?.preventDefault?.();
+    const text = String(preset ?? input).trim();
+    if (!text || busy) return;
+    const voice = voiceNext.current; voiceNext.current = false;
+    const next = [...msgs, { role: "user", content: text, ...(voice ? { voice: true } : {}) }];
+    setMsgs(next); setInput(""); setBusy(true); setHint(""); setBook(null);
+    try {
+      const r = await fetch("/api/chat", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ conversationId: conv.current || undefined, messages: next.slice(-20).map((m) => ({ role: m.role, content: m.content })), lang, home: true, mode }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j.conversationId) conv.current = j.conversationId;
+      const cards = cleanCards(j.cards);
+      setMsgs([...next, { role: "assistant", content: j.reply || "…", ...(cards.length ? { cards, catalogUrl: safeUrl(j.catalogUrl) } : {}) }]);
+      if (j.draft && j.draft.deal) { setDraft(j.draft); setPub({ state: "idle", msg: "" }); }
+    } catch {
+      setMsgs([...next, { role: "assistant", content: "…" }]);
+    } finally { setBusy(false); }
+  }
+
+  // ── Голос ──
+  function putText(text, note) {
+    setInput((cur) => (cur ? cur + " " : "") + text);
+    voiceNext.current = true;
+    setHint(note);
+    inputRef.current?.focus();
+  }
+  function browserSpeech() {
+    const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) { setHint(t("th_mic_off")); return; }
+    try {
+      const r = new SR();
+      r.lang = SR_LANG[lang] || "ru-RU"; r.interimResults = false; r.maxAlternatives = 1;
+      let got = false;
+      r.onresult = (ev) => { const tx = ev.results?.[0]?.[0]?.transcript || ""; if (tx.trim()) { got = true; putText(tx.trim(), t("th_mic_browser")); } };
+      r.onerror = (ev) => { setMic("idle"); setHint(ev.error === "not-allowed" || ev.error === "service-not-allowed" ? t("th_mic_denied") : t("th_mic_fail")); };
+      r.onend = () => { setMic("idle"); if (!got) setHint((h) => h || t("th_mic_fail")); rec.current = null; };
+      rec.current = r; setMic("rec"); setHint(""); r.start();
+    } catch { setMic("idle"); setHint(t("th_mic_off")); }
+  }
+  async function serverRecord() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setHint(t("th_mic_off")); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { setHint(t("th_mic_denied")); return; }
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+    const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
+    const chunks = [];
+    mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    mr.onstop = async () => {
+      stream.getTracks().forEach((tr) => tr.stop());
+      clearTimeout(mr._cap); rec.current = null;
+      const blob = new Blob(chunks, { type: mr.mimeType || type || "audio/webm" });
+      if (blob.size < 800) { setMic("idle"); setHint(t("th_mic_fail")); return; }
+      setMic("wait");
+      try {
+        const fd = new FormData();
+        fd.append("audio", blob, "voice"); fd.append("lang", lang);
+        const j = await fetch("/api/tati/stt", { method: "POST", body: fd }).then((r) => r.json());
+        if (j.ok && j.text) putText(j.text, t("th_mic_check")); else setHint(j.error === "off" ? t("th_mic_off") : t("th_mic_fail"));
+      } catch { setHint(t("th_mic_fail")); }
+      setMic("idle");
+    };
+    rec.current = mr; setMic("rec"); setHint("");
+    mr.start();
+    mr._cap = setTimeout(() => { try { mr.stop(); } catch { /* уже остановлена */ } }, MAX_REC_MS);
+  }
+  function toggleMic() {
+    if (mic === "wait") return;
+    if (mic === "rec") { try { rec.current?.stop?.(); } catch { setMic("idle"); } return; }
+    if (sttOn.current) serverRecord(); else browserSpeech();
+  }
+
+  // ── Фото ──
+  function addFiles(list) {
+    const files = [...(list || [])].filter((f) => f && String(f.type || "").startsWith("image/"));
+    if (!files.length) return;
+    setPhotos((cur) => [...cur, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, MAX_PHOTOS));
+    if (!draft) { if (mode !== "let" && mode !== "sell") setMode("let"); setHint(t("th_photo_hint")); }
+  }
+  function removePhoto(i) { setPhotos((cur) => { const x = cur[i]; if (x) URL.revokeObjectURL(x.url); return cur.filter((_, k) => k !== i); }); }
+
+  // ── Подтверждение через бота Telegram (тот же механизм, что вход в кабинет) ──
+  async function checkLogin() {
+    if (!loginToken.current) return;
+    try {
+      const j = await fetch("/api/tg-login-poll?token=" + loginToken.current, { cache: "no-store" }).then((r) => r.json());
+      if (j.ok) {
+        clearInterval(loginTimer.current); loginToken.current = "";
+        const me = await fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ in: true }));
+        setAuth({ in: true, name: me.name || "" }); setPub({ state: "idle", msg: "" });
+      } else if (j.expired) { clearInterval(loginTimer.current); loginToken.current = ""; setPub({ state: "idle", msg: "" }); }
+    } catch { /* сеть: проверим на следующем тике */ }
+  }
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === "visible") checkLogin(); };
+    document.addEventListener("visibilitychange", onVis); window.addEventListener("focus", onVis);
+    return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", onVis); };
+  }, []);
+  async function confirmTg() {
+    if (!gePhone(phone)) { setPub({ state: "err", msg: t("th_d_phone_bad") }); return; }
+    const win = window.open("about:blank", "_blank"); // сразу по нажатию, иначе телефон блокирует окно
+    try {
+      const { token, url } = await fetch("/api/tg-login-init", { cache: "no-store" }).then((r) => r.json());
+      if (!token) { win?.close(); setPub({ state: "err", msg: t("th_d_err") }); return; }
+      loginToken.current = token; setBotUrl(url);
+      if (win && !win.closed) win.location.href = url; else window.location.href = url;
+      setPub({ state: "wait", msg: "" });
+      clearInterval(loginTimer.current);
+      let tries = 0;
+      loginTimer.current = setInterval(() => { tries++; if (tries > 240) { clearInterval(loginTimer.current); setPub({ state: "idle", msg: "" }); return; } checkLogin(); }, 2500);
+    } catch { win?.close(); setPub({ state: "err", msg: t("th_d_err") }); }
+  }
+
+  async function publish() {
+    if (!draft || pub.state === "busy") return;
+    const ph = gePhone(phone);
+    if (!ph) { setPub({ state: "err", msg: t("th_d_phone_bad") }); return; }
+    setPub({ state: "busy", msg: "" });
+    try {
+      const urls = [], hashes = [];
+      for (const p of photos.slice(0, MAX_PHOTOS)) {
+        const hash = await sha256Hex(p.file);
+        const blob = await compressImage(p.file, { maxDim: 1600, targetKB: 200, watermark: true });
+        const fd = new FormData(); fd.append("photo", blob, "photo.jpg");
+        const j = await fetch("/api/upload-photo", { method: "POST", body: fd }).then((r) => r.json()).catch(() => ({}));
+        if (j.ok && j.url) { urls.push(j.url); hashes.push(hash); }
+      }
+      const about = [draft.description, draft.term ? `${t("th_d_term")}: ${draft.term}` : "", draft.available_from ? `${t("th_d_from")}: ${draft.available_from}` : ""].filter(Boolean).join("\n");
+      const payload = {
+        deal: draft.deal, type: draft.type, city: draft.city, address: draft.address, price: String(draft.price), currency: draft.currency,
+        rooms: String(draft.rooms ?? ""), area: String(draft.area || ""), floor: draft.floor || "", about, amenities: draft.amenities || [],
+        contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: "owner", ...(lab ? { isTest: true } : {}),
+      };
+      const r = await fetch("/api/add-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) {
+        setPub({ state: "done", msg: j.test ? t("th_d_ok_test") : j.status === "approved" ? t("th_d_ok") : t("th_d_ok_pending") });
+        photos.forEach((p) => URL.revokeObjectURL(p.url)); setPhotos([]);
+        try { localStorage.removeItem(DRAFT_KEY); } catch { /* нет localStorage */ }
+      } else if (j.error === "auth") { setAuth({ in: false, name: "" }); setPub({ state: "idle", msg: "" }); }
+      else setPub({ state: "err", msg: j.error === "limit" ? t("th_d_limit") : j.error === "need_sql" ? t("th_d_need_sql") : j.error === "phone" ? t("th_d_phone_bad") : t("th_d_err") });
+    } catch { setPub({ state: "err", msg: t("th_d_err") }); }
+  }
+
+  // ── Запись на показ: заявка в «Заявки». Время и место подтверждает Татьяна (правило 26.11). ──
+  async function sendBook(e) {
+    e.preventDefault();
+    if (!book || book.state === "busy") return;
+    const contact = String(book.phone || "").trim();
+    if (contact.replace(/[^\dA-Za-z@]/g, "").length < 5) { setBook({ ...book, state: "err" }); return; }
+    setBook({ ...book, state: "busy" });
+    const card = book.cards.find((c) => c.id === book.pick) || null;
+    const list = (card ? [card] : book.cards).map((c) => [c.title, c.price, c.address].filter(Boolean).join(", ")).join(" | ");
+    try {
+      const r = await fetch("/api/lead", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: (lab ? "ТЕСТ " : "") + String(book.name || "").trim(), phone: contact, typeKey: "viewing", type: t("th_book_h"),
+          object: card ? [card.title, card.address].filter(Boolean).join(", ") : "", listingId: card ? card.id : "",
+          comment: `${lab ? "[ТЕСТ tati-lab] " : "[Tati] "}${t("th_book_h")}: ${list}`.slice(0, 1000), source: lab ? "tati-lab" : "tati-home",
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) { setBook(null); setMsgs((m) => [...m, { role: "assistant", content: t("th_book_ok") }]); }
+      else setBook({ ...book, state: "err" });
+    } catch { setBook({ ...book, state: "err" }); }
+  }
+
+  const micHint = hint || (mic === "rec" ? t("th_mic_on") : mic === "wait" ? t("th_mic_wait") : t("th_mic_idle"));
+  const dealLabel = draft ? t(draft.deal === "sale" ? "th_d_sale" : draft.deal === "daily" ? "th_d_daily" : "th_d_rent") : "";
+  const fmtPrice = (d) => (d.currency === "GEL" ? "₾" : "$") + String(d.price).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (d.deal === "rent" ? t("ps_rent") : d.deal === "daily" ? t("ps_daily") : "");
+  const examples = [t("th_eg1"), t("th_eg2"), t("th_eg3")];
+  const lastCards = [...msgs].reverse().find((m) => m.cards && m.cards.length);
+
+  const micBtn = (big) => (
+    <button type="button" onClick={toggleMic} aria-label={t("th_mic_aria")} aria-pressed={mic === "rec"} disabled={mic === "wait"}
+      className={"th-mic" + (big ? " th-mic-big" : "") + (mic === "rec" ? " on" : "") + (mic === "wait" ? " wait" : "")}>
+      <IcMic s={big ? 38 : 28} />
+    </button>
+  );
+
+  return (
+    <>
+      <section className="th-hero">
+        <div className="th-hero-photo" aria-hidden="true" />
+        <div className="wrap th-hero-in">
+          <div className="th-hero-txt">
+            <div className="th-badge">{t("th_badge")}</div>
+            <h1>{t("th_h1_pre")} <span className="accent">{t("georgia")}</span><br />{t("th_h1_post")}</h1>
+            <p>{t("th_sub")}</p>
+          </div>
+          <div className="th-stats">
+            {count > 0 && <div><b>{count}</b><span>{t("st_objects")}</span></div>}
+            <div><b>0%</b><span>{t("st_commission")}</span></div>
+            <div><b>24/7</b><span>{t("th_st_tati")}</span></div>
+            <div className="th-stat-l"><b>3</b><span>{t("st_langs")}</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section className="wrap th-card-wrap" id="tati">
+        <div className="th-card">
+          <div className="th-left">
+            <div className="th-head">
+              <div className="th-ava"><img src={AVATAR} alt="Tati" width={72} height={72} /><span className="th-dot" /></div>
+              <div>
+                <h2>{t("th_title")}</h2>
+                <div className="th-online">{t("th_online")}</div>
+              </div>
+            </div>
+
+            <div className="th-modes" role="group" aria-label={t("th_title")}>
+              {MODES.map((m) => (
+                <button type="button" key={m} className={"th-mode" + (mode === m ? " on" : "")} aria-pressed={mode === m} onClick={() => { setMode(m); inputRef.current?.focus(); }}>{t("th_m_" + m)}</button>
+              ))}
+            </div>
+
+            <div className="th-microw">{micBtn(true)}<div className="th-hint" aria-live="polite">{micHint}</div></div>
+
+            <form className="th-inputbar" onSubmit={send}>
+              <label htmlFor="tati-input" className="th-sr">{t("th_input_label")}</label>
+              <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); if (!e.target.value) voiceNext.current = false; }} maxLength={1000} placeholder={t("th_ph_" + mode)} autoComplete="off" />
+              <button type="button" className="th-sq" aria-label={t("th_attach")} onClick={() => fileRef.current?.click()}><IcClip />{photos.length > 0 && <i>{photos.length}</i>}</button>
+              <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+              <span className="th-mic-inline">{micBtn(false)}</span>
+              <button type="submit" className="th-sq th-sendbtn" aria-label={t("th_send")} disabled={busy || !input.trim()}><IcSend /></button>
+            </form>
+            <div className="th-hint th-hint-desk" aria-live="polite">{micHint}</div>
+
+            <div className="th-egs">
+              <span>{t("th_eg")}</span>
+              {examples.map((x) => <button type="button" key={x} onClick={() => { setInput(x); inputRef.current?.focus(); }}>«{x}»</button>)}
+            </div>
+
+            <div className="th-steps">
+              {[1, 2, 3].map((n) => (
+                <div key={n}><i>{n}</i><b>{t(`th_s${n}_h`)}</b><span>{t(`th_s${n}_p`)}</span></div>
+              ))}
+            </div>
+          </div>
+
+          <div className="th-right">
+            <div className="th-chat-top">
+              <span>{msgs.length ? t("th_chat_h") : t("th_example")}</span>
+              {msgs.length > 0 && <button type="button" onClick={fresh} disabled={busy}>{t("th_new")}</button>}
+            </div>
+            <div className="th-chat" ref={chatRef}>
+              {msgs.length === 0 ? (
+                <>
+                  <div className="th-b th-b-u"><div className="th-vtag"><IcMic s={14} /> {t("th_voice_tag")} · 0:07</div>{t("th_ex_u")}</div>
+                  <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a">{t("th_ex_a")}</div></div>
+                  <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a">{t("th_ex_a2")}</div></div>
+                  <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a th-b-hello">{t("th_hello")}</div></div>
+                </>
+              ) : msgs.map((m, i) => m.role === "user" ? (
+                <div key={i} className="th-b th-b-u">{m.voice && <div className="th-vtag"><IcMic s={14} /> {t("th_voice_tag")}</div>}{m.content}</div>
+              ) : (
+                <div key={i} className="th-turn">
+                  <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a"><Reply text={m.content} /></div></div>
+                  {m.cards && m.cards.length > 0 && (
+                    <>
+                      <div className="th-cards">
+                        {m.cards.map((c) => (
+                          <Link key={c.id} href={L(c.url)} target="_blank" className="th-pc">
+                            <img src={c.img || "/placeholder-baylux.jpg"} alt={c.title} loading="lazy" />
+                            <div><b>{c.price}</b><span>{c.title}</span><span>{c.address}</span></div>
+                          </Link>
+                        ))}
+                      </div>
+                      {m === lastCards && !book && (
+                        <div className="th-acts">
+                          <button type="button" className="th-gold" onClick={() => setBook({ cards: m.cards, pick: m.cards.length === 1 ? m.cards[0].id : "", name: "", phone: "", state: "idle" })}>{t("th_book")}</button>
+                          {m.catalogUrl && <Link className="th-navy" href={L(m.catalogUrl)} target="_blank">{t("th_all")}</Link>}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ))}
+              {busy && <div className="th-typing">{t("th_typing")}</div>}
+
+              {book && (
+                <form className="th-panel" onSubmit={sendBook}>
+                  <b>{t("th_book_h")}</b>
+                  <p>{t("th_book_p")}</p>
+                  {book.cards.length > 1 && (
+                    <label>{t("th_book_which")}
+                      <select value={book.pick} onChange={(e) => setBook({ ...book, pick: e.target.value })}>
+                        <option value="">{t("th_book_any")}</option>
+                        {book.cards.map((c) => <option key={c.id} value={c.id}>{[c.price, c.title, c.address].filter(Boolean).join(" · ")}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label>{t("th_name")}<input value={book.name} onChange={(e) => setBook({ ...book, name: e.target.value })} maxLength={100} autoComplete="name" /></label>
+                  <label>{t("th_phone")}<input value={book.phone} onChange={(e) => setBook({ ...book, phone: e.target.value, state: "idle" })} maxLength={100} autoComplete="tel" inputMode="tel" required /></label>
+                  {book.state === "err" && <div className="th-err" role="alert">{t("th_book_err")}</div>}
+                  <div className="th-acts">
+                    <button type="submit" className="th-gold" disabled={book.state === "busy"}>{t("th_book_send")}</button>
+                    <button type="button" className="th-plain" onClick={() => setBook(null)}>{t("th_cancel")}</button>
+                  </div>
+                </form>
+              )}
+
+              {draft && (
+                <div className="th-panel th-draft">
+                  <b>{t("th_d_h")}{lab ? " · [ТЕСТ]" : ""}</b>
+                  <div className="th-d-main">
+                    <span className="th-d-deal">{dealLabel}</span>
+                    <strong>{fmtPrice(draft)}</strong>
+                  </div>
+                  <div className="th-d-line">{[typeLabel(lang, draft.type), draft.type !== "Студия" && draft.rooms ? `${draft.rooms} ${t("rooms_short")}` : "", draft.area ? `${draft.area} ${t("sqm")}` : "", draft.floor ? `${draft.floor} ${t("th_d_floor")}` : ""].filter(Boolean).join(" · ")}</div>
+                  <div className="th-d-line">{[draft.address, draft.city].filter(Boolean).join(", ")}</div>
+                  {draft.term && <div className="th-d-line">{t("th_d_term")}: {draft.term}</div>}
+                  {draft.available_from && <div className="th-d-line">{t("th_d_from")}: {draft.available_from}</div>}
+                  {draft.amenities?.length > 0 && <div className="th-d-line">{draft.amenities.join(", ")}</div>}
+                  {draft.description && <p>{draft.description}</p>}
+                  <p className="th-soft">{t("th_d_hint")}</p>
+
+                  {pub.state === "done" ? (
+                    <>
+                      <div className="th-ok" role="status">{pub.msg}</div>
+                      <div className="th-acts"><Link className="th-navy" href={L("/my/objects")}>{t("th_d_my")}</Link></div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="th-d-ph">
+                        {photos.map((p, i) => (
+                          <span key={p.url}><img src={p.url} alt="" /><button type="button" aria-label={t("th_d_remove")} onClick={() => removePhoto(i)}>×</button></span>
+                        ))}
+                        {photos.length < MAX_PHOTOS && <button type="button" className="th-d-add" onClick={() => fileRef.current?.click()}>+ {t("th_d_add")}</button>}
+                      </div>
+                      {photos.length === 0 && <p className="th-soft">{t("th_d_nophoto")}</p>}
+                      <label>{t("th_d_phone")}<input value={phone} onChange={(e) => { setPhone(e.target.value); if (pub.state === "err") setPub({ state: "idle", msg: "" }); }} placeholder="+995 5XX XX XX XX" autoComplete="tel" inputMode="tel" maxLength={20} /></label>
+                      {pub.state === "err" && <div className="th-err" role="alert">{pub.msg}</div>}
+                      {auth && auth.in ? (
+                        <>
+                          <p className="th-soft">{t("th_d_in")} {auth.name || "✓"}</p>
+                          <div className="th-acts"><button type="button" className="th-gold" onClick={publish} disabled={pub.state === "busy"}>{pub.state === "busy" ? t("th_d_busy") : lab ? t("th_d_publish_test") : t("th_d_publish")}</button></div>
+                        </>
+                      ) : (
+                        <>
+                          <p className="th-soft">{t("th_d_confirm_p")}</p>
+                          <div className="th-acts">
+                            <button type="button" className="th-gold" onClick={confirmTg} disabled={pub.state === "wait"}>{t("th_d_confirm")}</button>
+                            <Link className="th-plain" href={L("/my")}>{t("th_d_other")}</Link>
+                          </div>
+                          {pub.state === "wait" && <p className="th-soft" role="status">{t("th_d_wait")} {botUrl && <a className="th-link" href={botUrl} target="_blank" rel="noopener noreferrer">{t("th_d_open")}</a>}</p>}
+                          <p className="th-soft">{t("th_d_wa")}</p>
+                        </>
+                      )}
+                      <p className="th-soft th-small">{t("th_d_consent")}</p>
+                    </>
+                  )}
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

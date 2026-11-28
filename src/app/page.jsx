@@ -5,6 +5,7 @@ import HomeExplore from "@/components/HomeExplore";
 import FreshListings from "@/components/FreshListings";
 import RealtorsStrip from "@/components/RealtorsStrip";
 import NewsStrip from "@/components/NewsStrip";
+import TatiHomePage from "@/components/TatiHomePage";
 import { getBuildingsList, getAllUnits } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
@@ -28,7 +29,39 @@ const slimBuilding = (b, nPhotos = 1) => ({
   lat: b.lat, lng: b.lng, image: b.image, developer: b.developer, units: b.units.map((u) => slimUnit(u, nPhotos)),
 });
 
+// Блоки для поисковиков внизу главной (общие для старой и новой главной).
+function SeoTail({ t, lang, popular }) {
+  return (
+    <>
+      <section className="wrap" style={{ paddingBlock: "30px 16px" }}>
+        <h2 style={{ color: "var(--navy)", fontSize: 22, marginBottom: 10 }}>{t("seo_home_h")}</h2>
+        <p style={{ color: "var(--ink-soft)", lineHeight: 1.7, maxWidth: 820 }}>{t("seo_home_p")}</p>
+      </section>
+      <section className="wrap" style={{ paddingBlock: "6px 50px" }}>
+        <h2 style={{ color: "var(--navy)", fontSize: 20, marginBottom: 12 }}>{t("pop_h")}</h2>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {popular.map(([href, label]) => (
+            <Link key={href} href={withLang(lang, href)} style={{ display: "inline-block", padding: "8px 14px", border: "1px solid var(--line)", borderRadius: 20, color: "var(--navy)", fontSize: 14, fontWeight: 600, background: "#fff" }}>{label}</Link>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
 export default async function HomePage() {
+  // T-20261128-06: новая главная с Tati включается для всех одной переменной HOME_TATI=on (Vercel → Redeploy),
+  // откат — убрать переменную. До «да» Дмитрия она видна только на /admin/tati-lab.
+  if (process.env.HOME_TATI === "on") {
+    const lang = getLang();
+    const t = (k) => tr(lang, k);
+    const popular = [
+      ["/nedvizhimost-batumi", t("nbt_h1")], ["/kupit-kvartiru-batumi", t("pop_buy_btm")], ["/arenda-batumi", t("pop_rent_btm")],
+      ["/posutochno-batumi", t("pop_daily_btm")], ["/novostroyki-batumi", t("pop_new_btm")], ["/apartamenty-batumi", t("pop_apt_btm")],
+      ["/kupit-kvartiru-tbilisi", t("pop_buy_tbi")], ["/arenda-tbilisi", t("pop_rent_tbi")], ["/posutochno-tbilisi", t("pop_daily_tbi")],
+    ];
+    return (<><TatiHomePage /><NewsStrip /><SeoTail t={t} lang={lang} popular={popular} /></>);
+  }
   const BUILDINGS = (await getBuildingsList()).map((b) => slimBuilding(b, 1));
   const allUnits = await getAllUnits();
   // Свежие объекты: дом без списка units — иначе к каждой карточке прицепляется весь дом.

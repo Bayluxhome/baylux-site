@@ -102,6 +102,7 @@ export async function publishApproved(id) {
   if (!supa) return;
   const { data: row } = await supa.from("listings").select("*").eq("id", id).maybeSingle();
   if (!row || row.status !== "approved") return;
+  if (row.is_test === true) return; // тестовое объявление (T-20261128-06): без перевода, канала и снятия копий
   // 26.11: объявление собственника снимает живые копии этого же объекта с парсинга (те же фото или адрес+комнаты+площадь ±1).
   if (!row.batch_id && !row.source_url) {
     try {

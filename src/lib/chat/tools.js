@@ -95,6 +95,16 @@ export async function runSearch(input, ctx) {
   if (res.catalog_url) res.catalog_url = SITE_URL + res.catalog_url;
   // id найденных объектов запоминаем: подборку можно собрать только из того, что реально показали.
   res.items.forEach((c) => ctx.shownIds.add(c.id));
+  // Фото для карточек в чате на главной (T-20261128-06): модели не отдаём, только в ответ API.
+  if (ctx.cardImg) {
+    const want = new Set(res.items.map((c) => String(c.id)));
+    for (const u of units) {
+      const id = String(u.id);
+      if (!want.has(id)) continue;
+      const img = u.img || u.unit_image || (Array.isArray(u.photos) && u.photos[0]) || u.building?.image || "";
+      if (img) ctx.cardImg.set(id, img);
+    }
+  }
   return res;
 }
 
@@ -137,6 +147,39 @@ export async function runCollection(input, ctx) {
   if (error || !data) return { ok: false, error: "db" };
   ctx.collectionToken = data.token; // для подписки в Telegram (telegram_subscribe)
   return { ok: true, url: `${SITE_URL}/c/${data.token}`, count: items.length };
+}
+
+// Объявление собственника через Tati (T-20261128-06): модель собирает поля, сервер проверяет и
+// отдаёт карточку-черновик в ответ чата. В базу здесь НИЧЕГО не пишется: публикация идёт обычным
+// /api/add-listing после подтверждения (входа) посетителя, с теми же лимитами и модерацией.
+const OWNER_TYPES = { apartment: "Квартира", studio: "Студия", house: "Дом", commercial: "Коммерция", office: "Офис", land: "Участок", garage: "Гараж" };
+export function runOwnerDraft(input, ctx) {
+  const deal = ["rent", "sale", "daily"].includes(input.deal) ? input.deal : null;
+  const type = OWNER_TYPES[input.type] || null;
+  const price = Math.round(Number(input.price) || 0);
+  const address = String(input.address || "").trim().slice(0, 160);
+  const city = String(input.city || "").trim().slice(0, 60);
+  const missing = [];
+  if (!deal) missing.push("deal");
+  if (!type) missing.push("type");
+  if (!city) missing.push("city");
+  if (!address) missing.push("address");
+  if (!(price > 0)) missing.push("price");
+  const flat = type === "Квартира" || type === "Студия";
+  const rooms = type === "Студия" ? 0 : Math.max(0, Math.min(20, parseInt(input.rooms, 10) || 0));
+  const area = Math.max(0, Math.min(100000, Math.round(Number(input.area) || 0)));
+  if (flat && !area) missing.push("area");
+  if (type === "Квартира" && !rooms) missing.push("rooms");
+  if (missing.length) return { ok: false, error: "missing_fields", missing, note: "Спроси у собственника недостающее (по одному вопросу) и вызови инструмент снова." };
+  ctx.ownerDraft = {
+    deal, type, city, address, price, currency: input.currency === "GEL" ? "GEL" : "USD", rooms, area,
+    floor: String(input.floor || "").trim().slice(0, 20),
+    term: String(input.term || "").trim().slice(0, 80),
+    available_from: String(input.available_from || "").trim().slice(0, 40),
+    amenities: (Array.isArray(input.amenities) ? input.amenities : []).map((a) => String(a).trim().slice(0, 40)).filter(Boolean).slice(0, 12),
+    description: String(input.description || "").trim().slice(0, 1500),
+  };
+  return { ok: true, note: "Карточка объявления показана посетителю под твоим ответом. Коротко скажи: проверьте карточку, добавьте фото и подтвердите номер кнопкой под ней. Не говори, что объявление уже опубликовано. Телефон текстом не проси." };
 }
 
 const TYPE_BY_DEAL = { rent: "rent", daily: "daily" };
@@ -211,6 +254,7 @@ export async function runTool(name, input, ctx) {
     if (name === "create_collection") return await runCollection(input || {}, ctx);
     if (name === "create_lead") return await runLead(input || {}, ctx);
     if (name === "telegram_subscribe") return await createSubscription(supa, input || {}, ctx);
+    if (name === "owner_listing_draft") return runOwnerDraft(input || {}, ctx);
     return { ok: false, error: "unknown_tool" };
   } catch (e) {
     console.error("chat tool", name, e?.message);

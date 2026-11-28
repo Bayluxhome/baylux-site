@@ -35,6 +35,7 @@ export default function AdminMenu({ flags = {}, leadsNew = 0 }) {
     { href: flags.users ? "/admin/users" : "/admin/realtors", label: t("adm_people"), show: flags.users || flags.realtors, on: peopleOn },
     { href: "/admin/analytics", label: t("adm_analytics"), show: flags.users, on: is("/admin/analytics") },
     { href: "/admin/tati", label: t("adm_tati"), show: flags.super, on: is("/admin/tati") },
+    { href: "/admin/tati-lab", label: t("adm_tati_lab"), show: true, on: is("/admin/tati-lab") },
     { href: "/admin/service", label: t("adm_service"), show: flags.super, on: is("/admin/service") || is("/admin/reports") || is("/admin/owner-contacts") },
   ].filter((x) => x.show);
 

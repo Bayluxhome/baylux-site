@@ -48,7 +48,7 @@ async function run(req) {
     .eq("status", "pending").gte("created_at", since).order("created_at", { ascending: true }).limit(200);
   if (error) return Response.json({ ok: false, error: error.message });
 
-  let todo = rows || [];
+  let todo = (rows || []).filter((r) => r.is_test !== true); // тест с /admin/tati-lab автомодерация не трогает
   if (hasLog && todo.length) {
     const { data: done } = await supa.from("auto_mod_log").select("listing_id").in("listing_id", todo.map((r) => r.id));
     const seen = new Set((done || []).map((d) => String(d.listing_id)));

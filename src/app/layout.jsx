@@ -68,6 +68,10 @@ export default async function RootLayout({ children }) {
   const cityCounts = bare ? null : await getCityCounts(); // счётчики нужны только меню
   // Язык по умолчанию по домену/рынку (.ge→ka, .com→en, Грузия→ka) + уважение cookie.
   const initialLang = getLang();
+  // Тёмная шапка с белым логотипом на главной с Tati (T-20261128-06): класс ставим на сервере, чтобы шапка
+  // не мигала; при переходах без перезагрузки его ставит и снимает сам компонент TatiHome.
+  const bxPath = headers().get("x-bx-path") || "";
+  const tatiHome = bxPath === "/admin/tati-lab" || (bxPath === "/" && process.env.HOME_TATI === "on");
   return (
     <html lang={initialLang}>
       <head>
@@ -78,7 +82,7 @@ export default async function RootLayout({ children }) {
           rel="stylesheet"
         />
       </head>
-      <body>
+      <body className={tatiHome ? "th-on" : undefined}>
         {/* Организация: одна сущность с @id (переиспользуется в JSON-LD объектов); areaServed — Грузия, address — офис в Батуми */}
         {!bare && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(orgJsonLd(initialLang)) }} />}
         <LangProvider initial={initialLang}>

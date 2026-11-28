@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { verifySession, can } from "@/lib/session";
+import { verifySession, can, isAdmin } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import { normDeal, normType, perFor } from "@/lib/classify";
 import { assessCoords } from "@/lib/geo";
@@ -60,9 +60,13 @@ export async function POST(req) {
   const canMng = can(session, "managed");  // право управления: можно ставить флаг managed
   let b;
   try { b = await req.json(); } catch { return Response.json({ ok: false }); }
+  // Тестовое объявление со скрытой страницы /admin/tati-lab (T-20261128-06): только сотрудник.
+  // Пишется с is_test=true и статусом pending, на сайт, в каталог и в каналы не попадает,
+  // в Telegram-модерацию не уходит (там его мог бы опубликовать агент-модератор).
+  const isTest = b.isTest === true && isAdmin(session);
 
   // 06.11: лимит объявлений в сутки (защита от спама). Новичок (<3 одобренных) — 5/сутки, остальные — 30/сутки.
-  if (!canMod && (session.id != null || session.email)) {
+  if (!canMod && !isTest && (session.id != null || session.email)) {
     try {
       const by = (q) => (session.id != null ? q.eq("tg_user_id", session.id) : q.eq("owner_email", session.email));
       const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
@@ -117,13 +121,23 @@ export async function POST(req) {
   // Автопубликация (20.10.2026): без подозрений на дубль/мусор — сразу на сайт; иначе — модератору.
   // Заявка «взять в управление Baylux» всегда идёт через модератора (флаг ставит админ).
   let verdict = { approve: false, reasons: [] };
-  if (!canMod) {
+  if (isTest) {
+    row.status = "pending";
+    row.is_test = true;
+    row.building_name = "[ТЕСТ] " + row.building_name;
+    row["name_" + lang] = row.building_name;
+  } else if (!canMod) {
     verdict = await moderationVerdict(row);
     if (b.managed) verdict = { approve: false, reasons: [...verdict.reasons, "managed_request"] };
     row.status = verdict.approve ? "approved" : "pending";
   }
   const { data: ins, error } = await supa.from("listings").insert(row).select("id").single();
-  if (error) return Response.json({ ok: false });
+  if (error) {
+    // Нет колонки is_test (sql/042 не выполнен): тест не создаём вовсе, чтобы он не оказался обычным объявлением.
+    if (isTest && /is_test/i.test(error.message || "")) return Response.json({ ok: false, error: "need_sql" }, { status: 409 });
+    return Response.json({ ok: false });
+  }
+  if (isTest) return Response.json({ ok: true, status: "pending", test: true, id: ins.id });
   if (session.id != null) await supa.from("users").upsert({ tg_user_id: session.id, phone, username: session.username || "" }, { onConflict: "tg_user_id" });
   // Одобренное (авто или сразу админом) — перевод + пост в канал. Раньше админские объявления в канал не уходили.
   if (row.status === "approved") await publishApproved(ins.id);
