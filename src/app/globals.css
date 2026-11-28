@@ -1042,6 +1042,34 @@ body.th-on header.site .loc-btn{background:rgba(255,255,255,.08);color:#fff;bord
 .th-d-ph span img{width:100%;height:100%;object-fit:cover}
 .th-d-ph span button{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(1,24,48,.75);color:#fff;font-size:16px;line-height:1;cursor:pointer}
 .th-d-add{min-height:72px;padding:0 14px;border-radius:10px;border:1.5px dashed var(--gold-dk);background:rgba(201,169,97,.08);color:var(--navy);font:600 13px Inter,sans-serif;cursor:pointer}
+/* Этап 2 (28.11): разговор как в мессенджере. Карточка = окно разговора на всю ширину, поле ввода внизу. */
+.th-talk{flex-direction:column;flex-wrap:nowrap;gap:0;padding:0;overflow:hidden;height:min(760px,calc(100vh - 110px));min-height:440px}
+.th-talk-head{flex-shrink:0;display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);background:#fff}
+.th-ava-sm img{width:44px;height:44px;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--gold-lt)}
+.th-ava-sm .th-dot{width:13px;height:13px;border-width:2px;right:0;bottom:0}
+.th-talk-who{flex:1 1 auto;min-width:0}
+.th-talk-head h2{font-size:18px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th-talk-head .th-online{font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th-newbtn{flex-shrink:0;min-height:40px;border:1px solid #CFC7B5;background:#fff;border-radius:10px;padding:8px 12px;font:600 13px Inter,sans-serif;color:var(--navy);cursor:pointer}
+.th-newbtn:hover{border-color:var(--navy)}
+.th-newbtn:disabled{opacity:.5;cursor:default}
+.th-back{flex-shrink:0;width:44px;height:44px;margin-left:-8px;border:0;background:transparent;color:var(--navy);border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.th-talk .th-chat{flex:1 1 auto;min-height:0;background:#F7F5F0;padding:20px;gap:12px}
+.th-talk .th-b{max-width:min(78%,640px)}
+.th-talk .th-row .th-b{max-width:min(calc(78% - 36px),640px)}
+.th-talk .th-cards{grid-auto-columns:minmax(170px,210px);justify-content:start;padding-left:36px}
+.th-talk .th-acts{padding-left:36px}
+.th-talk .th-panel{max-width:560px;margin-left:36px}
+.th-talk .th-panel .th-acts{padding-left:0}
+.th-compose{flex-shrink:0;display:flex;flex-direction:column;gap:10px;padding:14px 20px 16px;border-top:1px solid var(--line);background:#fff}
+.th-compose .th-modes{gap:8px}
+.th-compose .th-mode{min-height:36px;padding:6px 16px;font-size:13px}
+.th-compose .th-mic{width:48px;height:48px}
+.th-compose .th-hint{min-height:0}
+.th-compose .th-hint:empty{display:none}
+.th-mic-talk{display:flex}
+body.th-lock{overflow:hidden}
+body:has(.cookie-bar) .th-talk:not(.th-full){height:min(760px,calc(100vh - 190px))}
 .th-filters{padding-top:40px}
 .th-filters h2,.th-sec-head h2{font-size:22px}
 .th-filters .tabs{background:#fff;border:1px solid var(--line);margin-top:14px;padding:4px;border-radius:12px}
@@ -1093,6 +1121,23 @@ body.th-on header.site .loc-btn{background:rgba(255,255,255,.08);color:#fff;bord
   .th-steps i{grid-row:span 2}.th-steps b{margin-top:0}.th-steps span{margin-top:0}
   .th-right{flex-basis:100%;padding:14px;max-height:none}
   .th-chat{max-height:70vh}
+  .th-talk{border-radius:20px;padding:0;gap:0;height:min(600px,calc(100dvh - 90px));min-height:380px}
+  .th-talk-head{padding:10px 14px;gap:10px}
+  .th-talk .th-ava-sm img{width:40px;height:40px}
+  .th-talk-head h2{font-size:15px}.th-talk-head .th-online{font-size:12px}
+  .th-newbtn{padding:6px 10px;font-size:12px}
+  .th-talk .th-chat{max-height:none;padding:14px 12px}
+  .th-talk .th-b{max-width:86%}.th-talk .th-row .th-b{max-width:calc(100% - 36px)}
+  .th-talk .th-cards{padding-left:0;grid-auto-columns:160px}
+  .th-talk .th-acts{padding-left:0}
+  .th-talk .th-panel{margin-left:0;max-width:none}
+  .th-compose{padding:10px 12px calc(10px + env(safe-area-inset-bottom));gap:8px}
+  .th-compose .th-modes{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none}
+  .th-compose .th-modes::-webkit-scrollbar{display:none}
+  .th-compose .th-mode{flex:0 0 auto;min-height:34px;padding:6px 14px}
+  .th-compose .th-mic{width:44px;height:44px}
+  .th-card-wrap.th-wrap-full{z-index:4000}
+  .th-talk.th-full{position:fixed;left:0;right:0;top:0;height:100dvh;min-height:0;z-index:4000;border-radius:0;box-shadow:none}
   .th-cards{grid-auto-columns:160px}
   .th-filters,.th-fresh,.th-own-wrap{padding-left:12px;padding-right:12px}
   .th-fresh .cards.three{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;padding-bottom:6px}

@@ -1,7 +1,9 @@
 "use client";
 // Главная «Tati, ваш персональный риелтор» (T-20261128-06, макет варианта A).
 // Блок: фото Батуми + счётчик + большая карточка Tati (режимы Снять/Купить/Сдать/Продать, поле, скрепка, микрофон)
-// и живой разговор рядом. Разговор общий с маленьким виджетом (localStorage bxChatHist), на других страницах
+// и пример разговора рядом. После первого сообщения карточка превращается в окно разговора, как в мессенджере
+// (этап 2, 28.11): сообщения сверху вниз, поле ввода, скрепка и микрофон внизу под последним сообщением,
+// на телефоне разговор на весь экран с кнопкой «назад». Разговор общий с маленьким виджетом (localStorage bxChatHist), на других страницах
 // он продолжается в ChatWidget. Пропсы:
 //   count — число объектов на сайте; lab — скрытая страница /admin/tati-lab: объявления создаются с is_test,
 //   заявки помечаются словом ТЕСТ.
@@ -101,6 +103,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [phone, setPhone] = useState("");
   const [pub, setPub] = useState({ state: "idle", msg: "" }); // idle | wait | busy | done | err
   const [botUrl, setBotUrl] = useState("");
+  const [full, setFull] = useState(false); // телефон: разговор на весь экран
 
   const conv = useRef("");
   const loaded = useRef(false);
@@ -113,6 +116,8 @@ export default function TatiHome({ count = 0, lab = false }) {
   const sttOn = useRef(null);
   const loginTimer = useRef(null);
   const loginToken = useRef("");
+  const fullRef = useRef(false);
+  const cardRef = useRef(null);
 
   useEffect(() => {
     window.__bxTatiHome = true;
@@ -140,9 +145,56 @@ export default function TatiHome({ count = 0, lab = false }) {
   // Прокручиваем только окно разговора, а не страницу.
   useEffect(() => { const el = chatRef.current; if (el && (msgs.length || busy)) el.scrollTop = el.scrollHeight; }, [msgs, busy, book, draft, pub]);
 
+  // Телефон: разговор на весь экран. «Назад» (кнопка или жест телефона) сворачивает его обратно в карточку.
+  const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width:700px)").matches;
+  function openFull() {
+    if (fullRef.current || !isPhone()) return;
+    fullRef.current = true; setFull(true);
+    try { window.history.pushState({ ...(window.history.state || {}), thFull: 1 }, ""); } catch { /* без истории работает кнопка «назад» */ }
+  }
+  function closeFull() {
+    if (!fullRef.current) return;
+    if (window.history.state && window.history.state.thFull) { try { window.history.back(); return; } catch { /* закроем сами */ } }
+    fullRef.current = false; setFull(false);
+  }
+  useEffect(() => {
+    const onPop = () => { if (fullRef.current) { fullRef.current = false; setFull(false); } };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    document.body.classList.add("th-lock");
+    // Высота окна разговора = видимая часть экрана (клавиатура телефона её уменьшает): поле ввода всегда видно.
+    const vv = window.visualViewport;
+    const fit = () => {
+      const el = cardRef.current; if (!el) return;
+      el.style.height = (vv ? vv.height : window.innerHeight) + "px";
+      el.style.top = (vv ? vv.offsetTop : 0) + "px";
+      const c = chatRef.current; if (c) c.scrollTop = c.scrollHeight;
+    };
+    fit();
+    vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); window.addEventListener("resize", fit);
+    return () => {
+      document.body.classList.remove("th-lock");
+      vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit); window.removeEventListener("resize", fit);
+      const el = cardRef.current; if (el) { el.style.height = ""; el.style.top = ""; }
+    };
+  }, [full]);
+  useEffect(() => () => { document.body.classList.remove("th-lock"); }, []);
+  // Компьютер: после первого сообщения курсор сразу в нижнем поле, можно продолжать печатать.
+  const talk = msgs.length > 0;
+  useEffect(() => {
+    if (!talk || !loaded.current || isPhone()) return;
+    inputRef.current?.focus({ preventScroll: true });
+    // Окно разговора целиком на экране: шапка сайта сверху, поле ввода внизу.
+    try { cardRef.current?.parentElement?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* старый браузер */ }
+  }, [talk]);
+
   function fresh() {
     if (busy) return;
     conv.current = ""; setMsgs([]); setInput(""); setDraft(null); setBook(null); setPub({ state: "idle", msg: "" });
+    closeFull();
     try { localStorage.removeItem(HIST_KEY); } catch { /* нет localStorage */ }
   }
 
@@ -153,6 +205,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     const voice = voiceNext.current; voiceNext.current = false;
     const next = [...msgs, { role: "user", content: text, ...(voice ? { voice: true } : {}) }];
     setMsgs(next); setInput(""); setBusy(true); setHint(""); setBook(null);
+    openFull();
     try {
       const r = await fetch("/api/chat", {
         method: "POST", headers: { "content-type": "application/json" },
@@ -329,6 +382,25 @@ export default function TatiHome({ count = 0, lab = false }) {
     </button>
   );
 
+  const composer = (inTalk) => (
+    <form className="th-inputbar" onSubmit={send}>
+      <label htmlFor="tati-input" className="th-sr">{t("th_input_label")}</label>
+      <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); if (!e.target.value) voiceNext.current = false; }} onFocus={inTalk ? openFull : undefined}
+        maxLength={1000} placeholder={inTalk ? t("th_ph_talk") : t("th_ph_" + mode)} autoComplete="off" enterKeyHint="send" />
+      <button type="button" className="th-sq" aria-label={t("th_attach")} onClick={() => fileRef.current?.click()}><IcClip />{photos.length > 0 && <i>{photos.length}</i>}</button>
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+      <span className={inTalk ? "th-mic-talk" : "th-mic-inline"}>{micBtn(false)}</span>
+      <button type="submit" className="th-sq th-sendbtn" aria-label={t("th_send")} disabled={busy || !input.trim()}><IcSend /></button>
+    </form>
+  );
+  const modeBtns = (
+    <div className="th-modes" role="group" aria-label={t("th_title")}>
+      {MODES.map((m) => (
+        <button type="button" key={m} className={"th-mode" + (mode === m ? " on" : "")} aria-pressed={mode === m} onClick={() => { setMode(m); if (!isPhone()) inputRef.current?.focus(); }}>{t("th_m_" + m)}</button>
+      ))}
+    </div>
+  );
+
   return (
     <>
       <section className="th-hero">
@@ -348,61 +420,54 @@ export default function TatiHome({ count = 0, lab = false }) {
         </div>
       </section>
 
-      <section className="wrap th-card-wrap" id="tati">
-        <div className="th-card">
-          <div className="th-left">
-            <div className="th-head">
-              <div className="th-ava"><img src={AVATAR} alt="Tati" width={72} height={72} /><span className="th-dot" /></div>
-              <div>
-                <h2>{t("th_title")}</h2>
-                <div className="th-online">{t("th_online")}</div>
+      <section className={"wrap th-card-wrap" + (full ? " th-wrap-full" : "")} id="tati">
+        {!talk ? (
+          <div className="th-card">
+            <div className="th-left">
+              <div className="th-head">
+                <div className="th-ava"><img src={AVATAR} alt="Tati" width={72} height={72} /><span className="th-dot" /></div>
+                <div>
+                  <h2>{t("th_title")}</h2>
+                  <div className="th-online">{t("th_online")}</div>
+                </div>
+              </div>
+              {modeBtns}
+              <div className="th-microw">{micBtn(true)}<div className="th-hint" aria-live="polite">{micHint}</div></div>
+              {composer(false)}
+              <div className="th-hint th-hint-desk" aria-live="polite">{micHint}</div>
+              <div className="th-egs">
+                <span>{t("th_eg")}</span>
+                {examples.map((x) => <button type="button" key={x} onClick={() => { setInput(x); inputRef.current?.focus(); }}>«{x}»</button>)}
+              </div>
+              <div className="th-steps">
+                {[1, 2, 3].map((n) => (
+                  <div key={n}><i>{n}</i><b>{t(`th_s${n}_h`)}</b><span>{t(`th_s${n}_p`)}</span></div>
+                ))}
               </div>
             </div>
-
-            <div className="th-modes" role="group" aria-label={t("th_title")}>
-              {MODES.map((m) => (
-                <button type="button" key={m} className={"th-mode" + (mode === m ? " on" : "")} aria-pressed={mode === m} onClick={() => { setMode(m); inputRef.current?.focus(); }}>{t("th_m_" + m)}</button>
-              ))}
-            </div>
-
-            <div className="th-microw">{micBtn(true)}<div className="th-hint" aria-live="polite">{micHint}</div></div>
-
-            <form className="th-inputbar" onSubmit={send}>
-              <label htmlFor="tati-input" className="th-sr">{t("th_input_label")}</label>
-              <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); if (!e.target.value) voiceNext.current = false; }} maxLength={1000} placeholder={t("th_ph_" + mode)} autoComplete="off" />
-              <button type="button" className="th-sq" aria-label={t("th_attach")} onClick={() => fileRef.current?.click()}><IcClip />{photos.length > 0 && <i>{photos.length}</i>}</button>
-              <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-              <span className="th-mic-inline">{micBtn(false)}</span>
-              <button type="submit" className="th-sq th-sendbtn" aria-label={t("th_send")} disabled={busy || !input.trim()}><IcSend /></button>
-            </form>
-            <div className="th-hint th-hint-desk" aria-live="polite">{micHint}</div>
-
-            <div className="th-egs">
-              <span>{t("th_eg")}</span>
-              {examples.map((x) => <button type="button" key={x} onClick={() => { setInput(x); inputRef.current?.focus(); }}>«{x}»</button>)}
-            </div>
-
-            <div className="th-steps">
-              {[1, 2, 3].map((n) => (
-                <div key={n}><i>{n}</i><b>{t(`th_s${n}_h`)}</b><span>{t(`th_s${n}_p`)}</span></div>
-              ))}
-            </div>
-          </div>
-
-          <div className="th-right">
-            <div className="th-chat-top">
-              <span>{msgs.length ? t("th_chat_h") : t("th_example")}</span>
-              {msgs.length > 0 && <button type="button" onClick={fresh} disabled={busy}>{t("th_new")}</button>}
-            </div>
-            <div className="th-chat" ref={chatRef}>
-              {msgs.length === 0 ? (
-                <>
+            <div className="th-right">
+              <div className="th-chat-top"><span>{t("th_example")}</span></div>
+              <div className="th-chat">
                   <div className="th-b th-b-u"><div className="th-vtag"><IcMic s={14} /> {t("th_voice_tag")} · 0:07</div>{t("th_ex_u")}</div>
                   <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a">{t("th_ex_a")}</div></div>
                   <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a">{t("th_ex_a2")}</div></div>
                   <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a th-b-hello">{t("th_hello")}</div></div>
-                </>
-              ) : msgs.map((m, i) => m.role === "user" ? (
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className={"th-card th-talk" + (full ? " th-full" : "")} ref={cardRef}>
+            <div className="th-talk-head">
+              {full && <button type="button" className="th-back" onClick={closeFull} aria-label={t("th_back")}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>}
+              <div className="th-ava th-ava-sm"><img src={AVATAR} alt="Tati" width={44} height={44} /><span className="th-dot" /></div>
+              <div className="th-talk-who">
+                <h2>{t("th_title")}</h2>
+                <div className="th-online">{t("th_online")}</div>
+              </div>
+              <button type="button" className="th-newbtn" onClick={fresh} disabled={busy}>{t("th_new")}</button>
+            </div>
+            <div className="th-chat" ref={chatRef} aria-live="polite">
+              {msgs.map((m, i) => m.role === "user" ? (
                 <div key={i} className="th-b th-b-u">{m.voice && <div className="th-vtag"><IcMic s={14} /> {t("th_voice_tag")}</div>}{m.content}</div>
               ) : (
                 <div key={i} className="th-turn">
@@ -505,8 +570,13 @@ export default function TatiHome({ count = 0, lab = false }) {
               )}
               <div ref={endRef} />
             </div>
+            <div className="th-compose">
+              {modeBtns}
+              {composer(true)}
+              <div className="th-hint" aria-live="polite">{hint || (mic === "rec" ? t("th_mic_on") : mic === "wait" ? t("th_mic_wait") : "")}</div>
+            </div>
           </div>
-        </div>
+        )}
       </section>
     </>
   );
