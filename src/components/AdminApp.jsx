@@ -1,7 +1,7 @@
 "use client";
 // Приложение админки Baylux (T-20261129-06): установка на телефон и уведомления.
 // Полоска под меню админки: «Установить на телефон», «Включить уведомления», «Проверить», «Выключить».
-// Service worker (public/admin-sw.js) регистрируется только здесь, то есть только у сотрудников в админке.
+// Service worker общий на всё приложение (public/sw.js, этап 2); тот же адрес, что в components/AppShell.jsx.
 // Android и компьютер: системное окно установки (beforeinstallprompt). iPhone: инструкция из 3 шагов,
 // уведомления там работают только из приложения с экрана «Домой» (iOS 16.4+).
 import { useEffect, useRef, useState } from "react";
@@ -55,7 +55,7 @@ export default function AdminApp() {
       if (s && s.ok) setSrv(s);
       if (!("serviceWorker" in navigator)) return;
       try {
-        const reg = await navigator.serviceWorker.register("/admin-sw.js", { scope: "/" });
+        const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
         regRef.current = reg;
         if (!supported) return;
         const sub = await reg.pushManager.getSubscription();
@@ -97,7 +97,7 @@ export default function AdminApp() {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") { say(t("app_denied"), true); return; }
       let reg = regRef.current;
-      if (!reg) { reg = await navigator.serviceWorker.register("/admin-sw.js", { scope: "/" }); regRef.current = reg; }
+      if (!reg) { reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" }); regRef.current = reg; }
       if (!reg.active) await new Promise((res) => {
         const w = reg.installing || reg.waiting;
         if (!w) return res();
@@ -185,8 +185,6 @@ export default function AdminApp() {
         @media(max-width:640px){.admapp-ttl{width:100%}}
         /* Телефон: поля не мельче 16 px, иначе iPhone увеличивает страницу при вводе и не возвращает масштаб */
         @media(max-width:768px){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}}
-        /* Безопасная зона iPhone (вырез, полоска «Домой») при viewport-fit=cover */
-        @supports(padding:env(safe-area-inset-bottom)){body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}}
       `}</style>
     </div>
   );

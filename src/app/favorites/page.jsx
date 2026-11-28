@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useLang } from "@/components/LangContext";
+import AppPush from "@/components/AppPush";
 
 export default function FavoritesPage() {
   const { t } = useLang();
@@ -47,6 +48,8 @@ export default function FavoritesPage() {
           ))}
         </div>
       )}
+      {/* Уведомления приложения: работают и без входа, здесь же подписки Tati этого устройства */}
+      <AppPush list />
     </div>
   );
 }

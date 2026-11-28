@@ -5,6 +5,7 @@ import { SHOW_MANAGED } from "@/config";
 import LoginBlock from "@/components/LoginBlock";
 import CabinetDashboard from "@/components/CabinetDashboard";
 import MySubscriptions from "@/components/MySubscriptions";
+import AppPush from "@/components/AppPush";
 import { loadCabinet } from "@/data/cabinetLoad";
 import { listClients } from "@/lib/clients";
 import { getRole, canCrm } from "@/lib/roles";
@@ -59,6 +60,7 @@ export default async function MyPage({ searchParams }) {
       </div>
 
       <MySubscriptions />
+      <AppPush />
       <CabinetDashboard stats={d.dashStats} stale={d.stale} leads={d.leads} series={d.series} objects={objects.slice(0, 6)} />
 
       {crm && <div className="cab-card" style={{ marginTop: 16 }}>

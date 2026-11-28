@@ -13,6 +13,8 @@ import { useLang } from "@/components/LangContext";
 import { withLang } from "@/lib/i18nPath";
 import { typeLabel } from "@/lib/dict";
 import { compressImage } from "@/lib/imageCompress";
+import AppInstall from "@/components/AppInstall";
+import AppPush from "@/components/AppPush";
 
 const HIST_KEY = "bxChatHist";
 const DRAFT_KEY = "bxTatiDraft";
@@ -509,6 +511,8 @@ export default function TatiHome({ count = 0, lab = false }) {
                       <span className="th-soft th-small">{t("th_sub_note")}</span>
                     </div>
                   )}
+                  {/* То же самое уведомлением в приложение Baylux (этап 2 приложения): вместо Telegram или вместе с ним */}
+                  {m.sub && <AppPush subUrl={m.sub} />}
                   {m.cards && m.cards.length > 0 && (
                     <>
                       <div className="th-cards">
@@ -634,6 +638,8 @@ export default function TatiHome({ count = 0, lab = false }) {
               <a className="th-follow-btn th-follow-wa" href={`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t("th_follow_wa_text"))}`} target="_blank" rel="noopener noreferrer">
                 {t("th_follow_wa")}
               </a>
+              {/* Приложение Baylux: кнопки нет, если сайт уже открыт как приложение */}
+              <AppInstall className="th-follow-btn th-follow-app" />
             </div>
           </div>
         )}

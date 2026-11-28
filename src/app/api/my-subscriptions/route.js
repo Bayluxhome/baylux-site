@@ -7,6 +7,7 @@ import { supa } from "@/lib/supabase";
 import { verifySession } from "@/lib/session";
 import { getLang } from "@/lib/serverLang";
 import { subLabel, PAUSE_DAYS } from "@/lib/chat/subscribe";
+import { pushUserKey } from "@/lib/push";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,11 +15,16 @@ export const dynamic = "force-dynamic";
 function tgId() {
   const s = verifySession(cookies().get("bx_session")?.value);
   const id = s && /^\d{3,15}$/.test(String(s.id ?? "")) ? Number(s.id) : 0;
-  return { session: s, id };
+  return { session: s, id, key: pushUserKey(s) };
 }
-async function list(id, lang) {
-  const { data, error } = await supa.from("chat_subscriptions").select("*").eq("chat_id", id).order("created_at", { ascending: false }).limit(20);
-  if (error) return [];
+// Подписки человека: его Telegram (chat_id) и те, что приходят уведомлением в приложение (push_user, sql/049;
+// так подписки видит и вошедший по почте или Google). Колонки push_user ещё нет → только Telegram, как раньше.
+async function list(id, lang, key) {
+  const q = () => supa.from("chat_subscriptions").select("*").order("created_at", { ascending: false }).limit(20);
+  const a = id ? (await q().eq("chat_id", id)).data || [] : [];
+  const b = key ? (await q().eq("push_user", key)).data || [] : [];
+  const seen = new Set();
+  const data = [...a, ...b].filter((s) => !seen.has(s.id) && seen.add(s.id)).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
   const now = Date.now();
   return (data || []).filter((s) => s.active || (s.stopped_at && now - new Date(s.stopped_at).getTime() < 60 * 864e5)).slice(0, 10).map((s) => {
     const paused = s.active && s.paused_until && new Date(s.paused_until).getTime() > now;
@@ -27,22 +33,23 @@ async function list(id, lang) {
 }
 
 export async function GET() {
-  const { session, id } = tgId();
+  const { session, id, key } = tgId();
   if (!session) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-  if (!supa || !id) return Response.json({ ok: true, items: [] });
-  return Response.json({ ok: true, items: await list(id, getLang()) }, { headers: { "Cache-Control": "no-store" } });
+  if (!supa || (!id && !key)) return Response.json({ ok: true, items: [] });
+  return Response.json({ ok: true, items: await list(id, getLang(), key) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req) {
-  const { session, id } = tgId();
+  const { session, id, key } = tgId();
   if (!session) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-  if (!supa || !id) return Response.json({ ok: false, error: "no_telegram" }, { status: 400 });
+  if (!supa || (!id && !key)) return Response.json({ ok: false, error: "no_telegram" }, { status: 400 });
   const body = await req.json().catch(() => ({}));
   const subId = Number(body.id);
   const action = String(body.action || "");
   if (!Number.isInteger(subId) || !["pause", "stop", "resume"].includes(action)) return Response.json({ ok: false, error: "bad_request" }, { status: 400 });
-  const { data: sub } = await supa.from("chat_subscriptions").select("id,chat_id").eq("id", subId).maybeSingle();
-  if (!sub || String(sub.chat_id) !== String(id)) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+  const { data: sub } = await supa.from("chat_subscriptions").select("*").eq("id", subId).maybeSingle();
+  const mine = sub && ((id && String(sub.chat_id) === String(id)) || (key && sub.push_user && sub.push_user === key));
+  if (!mine) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   const now = new Date();
   let error = null;
   if (action === "pause") ({ error } = await supa.from("chat_subscriptions").update({ paused_until: new Date(now.getTime() + PAUSE_DAYS * 864e5).toISOString() }).eq("id", subId));
@@ -52,5 +59,5 @@ export async function POST(req) {
     if (error) ({ error } = await supa.from("chat_subscriptions").update({ active: true, stopped_at: null }).eq("id", subId));
   }
   if (error) return Response.json({ ok: false, error: action === "pause" ? "pause_unavailable" : "db" }, { status: 200 });
-  return Response.json({ ok: true, items: await list(id, getLang()) });
+  return Response.json({ ok: true, items: await list(id, getLang(), key) });
 }

@@ -145,7 +145,7 @@ export default function ChatWidget({ enabled = false }) {
   const box = { position: "fixed", right: 16, bottom: 16, zIndex: 1500, fontFamily: "Inter, system-ui, sans-serif" };
   if (!open) {
     return (
-      <div style={box}>
+      <div style={box} className="bx-chatw">
         <button type="button" onClick={() => setOpen(true)} aria-label={t.open}
           style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--navy)", color: "#fff", border: "1.5px solid var(--gold)", borderRadius: 999, padding: "10px 16px", fontWeight: 600, fontSize: 14, cursor: "pointer", boxShadow: "var(--shadow-lg)" }}>
           <span aria-hidden="true" style={{ color: "var(--gold)" }}>●</span>{t.open}
@@ -154,7 +154,7 @@ export default function ChatWidget({ enabled = false }) {
     );
   }
   return (
-    <div style={{ ...box, width: "min(360px, calc(100vw - 32px))", height: "min(520px, calc(100vh - 100px))", display: "flex", flexDirection: "column", background: "#fff", border: "1px solid var(--line)", borderRadius: 16, boxShadow: "var(--shadow-lg)", overflow: "hidden" }}>
+    <div className="bx-chatw" style={{ ...box, width: "min(360px, calc(100vw - 32px))", height: "min(520px, calc(100vh - 100px))", display: "flex", flexDirection: "column", background: "#fff", border: "1px solid var(--line)", borderRadius: 16, boxShadow: "var(--shadow-lg)", overflow: "hidden" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--navy)", color: "#fff", padding: "12px 14px", borderBottom: "2px solid var(--gold)" }}>
         <b style={{ fontSize: 15 }}>{t.title}</b>
         <span style={{ display: "flex", alignItems: "center", gap: 10 }}>

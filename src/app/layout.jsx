@@ -8,6 +8,7 @@ import GoogleAnalytics from "@/components/GoogleAnalytics";
 import MetaPixel from "@/components/MetaPixel";
 import VisitTracker from "@/components/VisitTracker";
 import ChatWidget from "@/components/ChatWidget";
+import AppShell from "@/components/AppShell";
 import CurrencyManager from "@/components/CurrencyManager";
 import { FilterProvider } from "@/components/FilterContext";
 import { LangProvider } from "@/components/LangContext";
@@ -36,6 +37,10 @@ export async function generateMetadata() {
     title: { default: t("meta_home_t"), template: "%s — Baylux" },
     description: t("meta_home_d"),
     alternates: altFor(lang, path),
+    // Приложение Baylux (T-20261129-06, этап 2): один манифест на весь сайт, старт на главной своего языка.
+    // Service worker к страницам не подключается (только в установленном приложении и при включении уведомлений).
+    manifest: `/app.webmanifest?lang=${lang}`,
+    appleWebApp: { capable: true, title: "Baylux", statusBarStyle: "default" },
     openGraph: {
       title: t("meta_og_t"),
       description: t("meta_og_d"),
@@ -99,6 +104,8 @@ export default async function RootLayout({ children }) {
             <VisitTracker />
             {/* Чат Tati: с 28.11 виден всем посетителям («да» Дмитрия). Выключить: CHAT_WIDGET=off в Vercel */}
             {!bare && <ChatWidget enabled={process.env.CHAT_WIDGET !== "off"} />}
+            {/* Приложение: нижняя панель и service worker только в установленном приложении; у обычных посетителей ничего не рисует */}
+            {!bare && <AppShell />}
           </FilterProvider>
         </LangProvider>
       </body>

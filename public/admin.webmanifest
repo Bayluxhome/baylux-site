@@ -1,10 +1,10 @@
 {
   "id": "/admin",
-  "name": "Baylux Админка",
+  "name": "Baylux Home",
   "short_name": "Baylux",
-  "description": "Baylux Home: заявки, календарь, показы, Мой день",
+  "description": "Baylux Home: Tati, поиск, избранное, кабинет",
   "lang": "ru",
-  "start_url": "/ru/admin/day",
+  "start_url": "/ru",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

@@ -7,6 +7,7 @@ import { useLang } from "@/components/LangContext";
 import { cityLabel } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
 import LeadButton from "@/components/LeadButton";
+import AppInstall from "@/components/AppInstall";
 
 const LANGS = [
   { code: "ka", label: "GE", name: "ქართული", cc: "ge" },
@@ -203,9 +204,15 @@ export default function Header({ cityCounts } = {}) {
             {NAV.map((it) => <Link key={it.label} href={L(it.href)} className="md-item" onClick={() => setMenuOpen(false)}>{NAV_KEY[it.label] ? t(NAV_KEY[it.label]) : it.label}</Link>)}
             <Link href={L("/catalog")} className="md-item" onClick={() => setMenuOpen(false)}>🔍 {t("search")}</Link>
             <Link href={L("/my")} className="md-item" onClick={() => setMenuOpen(false)}>👤 {auth && auth.in ? t("cabinet") : t("login")}</Link>
+            {/* Сотрудникам: админка в меню (права те же, что в самой админке; страницы проверяют доступ сами) */}
+            {auth && auth.admin && <Link href={L("/admin/day")} className="md-item" onClick={() => setMenuOpen(false)}>⚙️ {t("cab_nav_admin")}: {t("adm_my_day")}</Link>}
+            {auth && auth.admin && auth.perms && auth.perms.leads && <Link href={L("/admin/leads")} className="md-item" onClick={() => setMenuOpen(false)}>✉ {t("adm_leads")}</Link>}
+            {auth && auth.admin && <Link href={L("/admin/calendar")} className="md-item" onClick={() => setMenuOpen(false)}>🗓 {t("adm_calendar")}</Link>}
+            {auth && auth.admin && auth.perms && auth.perms.crm && <Link href={L("/admin/crm/owners")} className="md-item" onClick={() => setMenuOpen(false)}>🗂 {t("adm_crm")}</Link>}
             {/* Регистрация риелтора: профиль → форма «Стать риелтором» (без входа — сначала вход) */}
             <Link href={L("/my/profile#realtor")} className="md-item" onClick={() => setMenuOpen(false)}>🤝 {t("rp_become")}</Link>
             <Link href={L("/add")} className="md-item md-sell" onClick={() => setMenuOpen(false)}>{t("sell")}</Link>
+            <AppInstall className="md-item md-app" />
           </div>
         </div>
       )}

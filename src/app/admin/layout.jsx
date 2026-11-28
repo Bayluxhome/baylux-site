@@ -4,13 +4,9 @@ import { supa } from "@/lib/supabase";
 import AdminMenu from "@/components/AdminMenu";
 import AdminApp from "@/components/AdminApp";
 
-// Приложение админки (T-20261129-06): манифест и мета-теги Apple подключены только к /admin/*,
-// сайт для посетителей не затронут. Значок на iPhone — общий src/app/apple-icon.png.
-export const metadata = {
-  manifest: "/admin.webmanifest",
-  appleWebApp: { capable: true, title: "Baylux", statusBarStyle: "default" },
-};
-export const viewport = { themeColor: "#01274B", viewportFit: "cover" };
+// Приложение (T-20261129-06): с этапа 2 манифест и мета-теги Apple общие на весь сайт (src/app/layout.jsx),
+// здесь только цвет панели браузера в админке. Полоска «ПРИЛОЖЕНИЕ» (AdminApp) — уведомления сотрудникам.
+export const viewport = { themeColor: "#01274B" };
 
 // Общий каркас админки (T-20261128-02): меню в строки РАБОТА / АДМИНКА над каждой страницей /admin/*.
 // Права для меню считает сервер; сами страницы проверяют доступ независимо.

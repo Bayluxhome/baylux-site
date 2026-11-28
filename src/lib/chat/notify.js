@@ -6,7 +6,8 @@
 // Лимит (решение Мозга 28.11): не больше 3 отдельных сообщений в день на человека; остальное одной сводкой
 //      в 09:00 на следующий день; 22:00–09:00 не пишем (накопленное уходит утром).
 // deps: { subs, sent, units, okIds: Set<id> объявлений tier 3–4, rate, siteUrl, now, dry,
-//         sendOne(chatId, { photo, html }) → bool, sendText(chatId, html) → bool, mark(rows) }
+//         sendOne(chatId, { photo, html, kb, item, sub }) → bool, sendText(chatId, html, kb, { items, sub }) → bool, mark(rows) }
+// item / items = { card, unit }: данные карточек для каналов без HTML (уведомления в приложение, api/cron/sub-push).
 import { searchUnits } from "./search.js";
 import { subKeyboard } from "./subscribe.js";
 
@@ -69,7 +70,7 @@ export async function runNotify(deps) {
     // Утро (09:00–09:59), сегодня этому человеку ещё не писали, накопилось больше одного → одна сводка.
     if (h === 9 && !s.todayAny && pend.length > 1) {
       const html = [`<b>${esc(t.digest)}</b>`, "", ...pend.map((p, i) => `${i + 1}. ${cardLine(p.card, p.unit)}\n${link(p.card)}`), ""].join("\n").trim();
-      const ok = deps.dry ? true : await deps.sendText(sub.chat_id, html, kb);
+      const ok = deps.dry ? true : await deps.sendText(sub.chat_id, html, kb, { items: pend, sub });
       if (!ok) { out.errors++; continue; }
       if (!deps.dry) await deps.mark(rows(pend, "digest"));
       pend.forEach((p) => s.ids.add(String(p.card.id)));
@@ -82,7 +83,7 @@ export async function runNotify(deps) {
     for (const p of now_) {
       const html = [`<b>${esc(t.one)}</b>`, cardLine(p.card, p.unit), link(p.card)].join("\n");
       const photo = /^https?:\/\//.test(String(p.unit?.img || p.unit?.unit_image || "")) ? (p.unit.img || p.unit.unit_image) : "";
-      const ok = deps.dry ? true : await deps.sendOne(sub.chat_id, { photo, html, kb });
+      const ok = deps.dry ? true : await deps.sendOne(sub.chat_id, { photo, html, kb, item: p, sub });
       if (!ok) { out.errors++; break; }
       if (!deps.dry) await deps.mark(rows([p], "one"));
       s.ids.add(String(p.card.id)); s.todayOne++; s.todayAny = true; out.one++;
