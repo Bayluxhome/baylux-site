@@ -22,6 +22,8 @@ const SR_LANG = { ru: "ru-RU", en: "en-US", ka: "ka-GE" };
 const MAX_PHOTOS = 10;
 const MAX_REC_MS = 60000;
 const AVATAR = "/tati-avatar.svg";
+const SUB_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=s_[A-Za-z0-9_-]+$/;
+const WA_NUMBER = "995599200796"; // WhatsApp Baylux (до WhatsApp Business Platform подписка ведёт в этот чат)
 
 const safeUrl = (u) => (typeof u === "string" && /^\/[A-Za-z0-9%_\-./?=&]*$/.test(u) ? u : "");
 const safeImg = (u) => (typeof u === "string" && (/^https:\/\//.test(u) || /^\/[^/]/.test(u)) ? u : "");
@@ -37,7 +39,7 @@ function loadHist() {
     if (!j || !Array.isArray(j.msgs) || !j.ts || Date.now() - j.ts > HIST_TTL) return null;
     const msgs = j.msgs
       .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(m.voice ? { voice: true } : {}), ...(m.cards ? { cards: cleanCards(m.cards), catalogUrl: safeUrl(m.catalogUrl) } : {}), ...(typeof m.sub === "string" ? { sub: m.sub } : {}) }))
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(m.voice ? { voice: true } : {}), ...(m.cards ? { cards: cleanCards(m.cards), catalogUrl: safeUrl(m.catalogUrl) } : {}), ...(typeof m.sub === "string" && SUB_RE.test(m.sub) ? { sub: m.sub } : {}) }))
       .slice(-60);
     return { id: /^[A-Za-z0-9_-]{8,64}$/.test(String(j.id || "")) ? String(j.id) : "", msgs };
   } catch { return null; }
@@ -103,6 +105,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [phone, setPhone] = useState("");
   const [pub, setPub] = useState({ state: "idle", msg: "" }); // idle | wait | busy | done | err
   const [botUrl, setBotUrl] = useState("");
+  const [phoneOk, setPhoneOk] = useState(""); // номер, подтверждённый в боте кнопкой «Поделиться номером»
   const [full, setFull] = useState(false); // телефон: разговор на весь экран
 
   const conv = useRef("");
@@ -127,7 +130,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     if (h) { conv.current = h.id; setMsgs(h.msgs); }
     try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (d && d.deal && Date.now() - (d.ts || 0) < HIST_TTL) { setDraft(d); setMode(d.deal === "sale" ? "sell" : "let"); } } catch { /* нет черновика */ }
     loaded.current = true;
-    fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).then((j) => setAuth({ in: !!j.in, name: j.name || "" })).catch(() => setAuth({ in: false, name: "" }));
+    fetch("/api/me?phone=1", { cache: "no-store" }).then((r) => r.json()).then((j) => { setAuth({ in: !!j.in, name: j.name || "", tg: !!j.tg }); gotPhone(j.phone); }).catch(() => setAuth({ in: false, name: "" }));
     fetch("/api/tati/stt", { cache: "no-store" }).then((r) => r.json()).then((j) => { sttOn.current = !!j.on; }).catch(() => { sttOn.current = false; });
     return () => {
       window.__bxTatiHome = false;
@@ -191,6 +194,14 @@ export default function TatiHome({ count = 0, lab = false }) {
     try { cardRef.current?.parentElement?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* старый браузер */ }
   }, [talk]);
 
+  // Номер из бота: грузинский сразу подставляем в объявление как подтверждённый.
+  function gotPhone(p) {
+    const ge = gePhone(p);
+    if (!ge) return;
+    setPhoneOk(ge);
+    setPhone((cur) => (gePhone(cur) ? cur : ge));
+  }
+
   function fresh() {
     if (busy) return;
     conv.current = ""; setMsgs([]); setInput(""); setDraft(null); setBook(null); setPub({ state: "idle", msg: "" });
@@ -214,7 +225,8 @@ export default function TatiHome({ count = 0, lab = false }) {
       const j = await r.json().catch(() => ({}));
       if (j.conversationId) conv.current = j.conversationId;
       const cards = cleanCards(j.cards);
-      setMsgs([...next, { role: "assistant", content: j.reply || "…", ...(cards.length ? { cards, catalogUrl: safeUrl(j.catalogUrl) } : {}) }]);
+      const sub = typeof j.subscribe === "string" && SUB_RE.test(j.subscribe) ? j.subscribe : "";
+      setMsgs([...next, { role: "assistant", content: j.reply || "…", ...(cards.length ? { cards, catalogUrl: safeUrl(j.catalogUrl) } : {}), ...(sub ? { sub } : {}) }]);
       if (j.draft && j.draft.deal) { setDraft(j.draft); setPub({ state: "idle", msg: "" }); }
     } catch {
       setMsgs([...next, { role: "assistant", content: "…" }]);
@@ -290,7 +302,8 @@ export default function TatiHome({ count = 0, lab = false }) {
       if (j.ok) {
         clearInterval(loginTimer.current); loginToken.current = "";
         const me = await fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ in: true }));
-        setAuth({ in: true, name: me.name || "" }); setPub({ state: "idle", msg: "" });
+        setAuth({ in: true, name: me.name || "", tg: true }); setPub({ state: "idle", msg: "" });
+        gotPhone(j.phone);
       } else if (j.expired) { clearInterval(loginTimer.current); loginToken.current = ""; setPub({ state: "idle", msg: "" }); }
     } catch { /* сеть: проверим на следующем тике */ }
   }
@@ -300,10 +313,10 @@ export default function TatiHome({ count = 0, lab = false }) {
     return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", onVis); };
   }, []);
   async function confirmTg() {
-    if (!gePhone(phone)) { setPub({ state: "err", msg: t("th_d_phone_bad") }); return; }
     const win = window.open("about:blank", "_blank"); // сразу по нажатию, иначе телефон блокирует окно
     try {
-      const { token, url } = await fetch("/api/tg-login-init", { cache: "no-store" }).then((r) => r.json());
+      // phone=1: бот попросит «Поделиться номером» и только потом завершит вход (подтверждение номера, этап 2).
+      const { token, url } = await fetch("/api/tg-login-init?phone=1", { cache: "no-store" }).then((r) => r.json());
       if (!token) { win?.close(); setPub({ state: "err", msg: t("th_d_err") }); return; }
       loginToken.current = token; setBotUrl(url);
       if (win && !win.closed) win.location.href = url; else window.location.href = url;
@@ -472,6 +485,12 @@ export default function TatiHome({ count = 0, lab = false }) {
               ) : (
                 <div key={i} className="th-turn">
                   <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a"><Reply text={m.content} /></div></div>
+                  {m.sub && (
+                    <div className="th-sub">
+                      <a className="th-gold" href={m.sub} target="_blank" rel="noopener noreferrer">{t("th_sub_btn")}</a>
+                      <span className="th-soft th-small">{t("th_sub_note")}</span>
+                    </div>
+                  )}
                   {m.cards && m.cards.length > 0 && (
                     <>
                       <div className="th-cards">
@@ -545,12 +564,21 @@ export default function TatiHome({ count = 0, lab = false }) {
                         {photos.length < MAX_PHOTOS && <button type="button" className="th-d-add" onClick={() => fileRef.current?.click()}>+ {t("th_d_add")}</button>}
                       </div>
                       {photos.length === 0 && <p className="th-soft">{t("th_d_nophoto")}</p>}
-                      <label>{t("th_d_phone")}<input value={phone} onChange={(e) => { setPhone(e.target.value); if (pub.state === "err") setPub({ state: "idle", msg: "" }); }} placeholder="+995 5XX XX XX XX" autoComplete="tel" inputMode="tel" maxLength={20} /></label>
+                      {auth && auth.in && (
+                        <label>{t("th_d_phone")}<input value={phone} onChange={(e) => { setPhone(e.target.value); if (pub.state === "err") setPub({ state: "idle", msg: "" }); }} placeholder="+995 5XX XX XX XX" autoComplete="tel" inputMode="tel" maxLength={20} /></label>
+                      )}
+                      {auth && auth.in && (phoneOk && gePhone(phone) === phoneOk
+                        ? <div className="th-ok th-ok-sm" role="status">✓ {t("th_d_phone_ok")}</div>
+                        : <p className="th-soft">{t("th_d_phone_not")}</p>)}
                       {pub.state === "err" && <div className="th-err" role="alert">{pub.msg}</div>}
                       {auth && auth.in ? (
                         <>
                           <p className="th-soft">{t("th_d_in")} {auth.name || "✓"}</p>
-                          <div className="th-acts"><button type="button" className="th-gold" onClick={publish} disabled={pub.state === "busy"}>{pub.state === "busy" ? t("th_d_busy") : lab ? t("th_d_publish_test") : t("th_d_publish")}</button></div>
+                          <div className="th-acts">
+                            <button type="button" className="th-gold" onClick={publish} disabled={pub.state === "busy"}>{pub.state === "busy" ? t("th_d_busy") : lab ? t("th_d_publish_test") : t("th_d_publish")}</button>
+                            {auth.tg && !(phoneOk && gePhone(phone) === phoneOk) && <button type="button" className="th-plain" onClick={confirmTg} disabled={pub.state === "wait" || pub.state === "busy"}>{t("th_d_phone_confirm")}</button>}
+                          </div>
+                          {pub.state === "wait" && <p className="th-soft" role="status">{t("th_d_wait")} {botUrl && <a className="th-link" href={botUrl} target="_blank" rel="noopener noreferrer">{t("th_d_open")}</a>}</p>}
                         </>
                       ) : (
                         <>
@@ -574,6 +602,19 @@ export default function TatiHome({ count = 0, lab = false }) {
               {modeBtns}
               {composer(true)}
               <div className="th-hint" aria-live="polite">{hint || (mic === "rec" ? t("th_mic_on") : mic === "wait" ? t("th_mic_wait") : "")}</div>
+            </div>
+          </div>
+        )}
+        {!full && (
+          <div className="th-follow">
+            <div className="th-follow-txt"><b>{t("th_follow_h")}</b><span>{t("th_follow_p")}</span></div>
+            <div className="th-acts">
+              <button type="button" className="th-follow-btn th-follow-tg" onClick={() => send(null, t("th_follow_say"))} disabled={busy}>
+                {t("th_follow_tg")}
+              </button>
+              <a className="th-follow-btn th-follow-wa" href={`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t("th_follow_wa_text"))}`} target="_blank" rel="noopener noreferrer">
+                {t("th_follow_wa")}
+              </a>
             </div>
           </div>
         )}

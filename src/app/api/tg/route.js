@@ -16,6 +16,7 @@ import { getUsdGel } from "@/lib/rate";
 import { parseStart, isStop, handleSubscribeStart, handleStop } from "@/lib/chat/subscribe";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { storePhoto } from "@/lib/photoStore";
+import { PHONE_START, startPhoneLogin, handleOwnerMessage, handleOwnerCallback } from "@/lib/ownerBot";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -482,6 +483,20 @@ async function pingAgent(who, text) {
   } finally { clearTimeout(t); }
 }
 
+// Зависимости для lib/ownerBot.js: база, Telegram, состояние диалога, возврат объявления через автомодерацию.
+function ownerDeps() {
+  return {
+    db: supa, tg, getDraft, saveDraft, clearDraft,
+    reapprove: async (id) => {
+      const { data: row } = await supa.from("listings").select("*").eq("id", id).maybeSingle();
+      if (!row) return "pending";
+      const v = await moderationVerdict(row, id);
+      return v.approve ? "approved" : "pending";
+    },
+    onPublish: publishApproved,
+  };
+}
+
 async function onMessage(msg) {
   const chat = msg.chat.id;
   const uid = msg.from.id;
@@ -500,6 +515,17 @@ async function onMessage(msg) {
       else await handleStop(deps, msg);
     } catch (e) { console.error("tg subscribe:", e?.message); }
     return;
+  }
+
+  // Собственник (T-20261128-06, этап 2): подтверждение номера кнопкой «Поделиться номером» и дата «сдана до».
+  if (msg.chat?.type === "private") {
+    if (text.startsWith("/start " + PHONE_START)) {
+      let ul;
+      try { const { data: u } = await supa.from("users").select("lang").eq("tg_user_id", uid).maybeSingle(); ul = u?.lang || undefined; } catch { ul = undefined; }
+      await startPhoneLogin({ ...ownerDeps(), lang: ul }, msg, text.slice(("/start " + PHONE_START).length).trim());
+      return;
+    }
+    if (await handleOwnerMessage(ownerDeps(), msg)) return;
   }
 
   if (text.startsWith("/start login_")) {
@@ -665,6 +691,8 @@ async function onMessage(msg) {
 
 
 async function onCallback(cb) {
+  // Ответы собственника на вопрос «Объявление актуально?» (кнопки ay/ar/as/ao/ab/an/ad).
+  if (await handleOwnerCallback(ownerDeps(), cb)) return;
   const [action, id] = (cb.data || "").split(":");
   if (!id) return;
 

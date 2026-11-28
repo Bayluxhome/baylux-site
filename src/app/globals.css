@@ -1069,6 +1069,19 @@ body.th-on header.site .loc-btn{background:rgba(255,255,255,.08);color:#fff;bord
 .th-compose .th-hint:empty{display:none}
 .th-mic-talk{display:flex}
 body.th-lock{overflow:hidden}
+.th-ok-sm{padding:8px 12px;font-size:13px}
+.th-sub{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-left:36px}
+.th-sub .th-small{flex:1 1 220px}
+.th-follow{margin-top:16px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.th-follow-txt{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.th-follow-txt b{font:700 17px Montserrat,Inter,sans-serif;color:var(--navy)}
+.th-follow-txt span{font-size:14px;color:#4A5868}
+.th-follow-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:10px;padding:10px 16px;font:600 14px Inter,sans-serif;cursor:pointer;border:0;text-decoration:none;color:#fff}
+.th-follow-btn:disabled{opacity:.6;cursor:default}
+.th-follow-tg{background:#1D7DB8}
+.th-follow-wa{background:#167C3D}
+.th-follow-btn:hover{filter:brightness(1.08)}
+.th-follow-btn:focus-visible{outline:3px solid #2B7BD6;outline-offset:2px}
 body:has(.cookie-bar) .th-talk:not(.th-full){height:min(760px,calc(100vh - 190px))}
 .th-filters{padding-top:40px}
 .th-filters h2,.th-sec-head h2{font-size:22px}
@@ -1121,6 +1134,10 @@ body:has(.cookie-bar) .th-talk:not(.th-full){height:min(760px,calc(100vh - 190px
   .th-steps i{grid-row:span 2}.th-steps b{margin-top:0}.th-steps span{margin-top:0}
   .th-right{flex-basis:100%;padding:14px;max-height:none}
   .th-chat{max-height:70vh}
+  .th-sub{padding-left:0}
+  .th-follow{padding:14px;border-radius:16px}
+  .th-follow .th-acts{width:100%}
+  .th-follow-btn{flex:1 1 150px}
   .th-talk{border-radius:20px;padding:0;gap:0;height:min(600px,calc(100dvh - 90px));min-height:380px}
   .th-talk-head{padding:10px 14px;gap:10px}
   .th-talk .th-ava-sm img{width:40px;height:40px}

@@ -118,6 +118,15 @@ export async function POST(req) {
     about: (b.about || "").toString(), photos: Array.isArray(b.photos) ? b.photos.slice(0, 10) : [], photo_hashes: Array.isArray(b.photo_hashes) ? b.photo_hashes.slice(0, 10) : [], facade_photo: (b.facade || "").toString() || null,
     tg_user_id: session.id ?? null, owner_email: session.email || null, tg_username: cleanTg(b.tg) || session.username || "", contact: phone, phone,
   };
+  // Номер подтверждён в боте кнопкой «Поделиться номером» (sql/043): контакт совпал с site_users.phone_verified автора.
+  // Колонку listings.phone_verified пишем, только если sql/043 выполнен (иначе вставка упала бы).
+  let phoneVerified = false;
+  if (session.id != null) {
+    try {
+      const { data: pv, error: pvErr } = await supa.from("site_users").select("phone_verified").eq("tg_user_id", Number(session.id)).maybeSingle();
+      if (!pvErr) { phoneVerified = !!pv?.phone_verified && pv.phone_verified === phone; row.phone_verified = phoneVerified; }
+    } catch (e) { console.error("phone_verified:", e?.message); }
+  }
   // Автопубликация (20.10.2026): без подозрений на дубль/мусор — сразу на сайт; иначе — модератору.
   // Заявка «взять в управление Baylux» всегда идёт через модератора (флаг ставит админ).
   let verdict = { approve: false, reasons: [] };
@@ -171,7 +180,7 @@ export async function POST(req) {
       ? `🆕 <b>Новое объявление (с сайта) — ✅ опубликовано автоматически</b>\nПодозрений нет. Если что-то не так — «Отклонить».`
       : `🆕 <b>Новое объявление (с сайта) — на модерацию</b>${verdict.reasons.length ? `\n⚠️ Причина: ${esc(reasonsText(verdict.reasons.filter((r) => r !== "managed_request")) || "заявка на управление")}` : ""}`;
     const sellerLine = row.seller_type === "owner" ? "\n🟢 <b>СОБСТВЕННИК</b>" : row.seller_type === "agent" ? "\n🔵 Агент / риелтор" : "";
-    const summary = `${head}${mgmtReq}${sellerLine}\n${DEAL_RU[deal]} · ${row.type}\n🏙 ${esc(city)}\n🏠 ${esc(row.building_name)}\n💰 ${row.price}\n📐 ${row.area} м² · 🛏 ${row.rooms} комн. · 🏢 ${esc(row.floor)}\n📷 ${row.photos.length} фото${geoLine}${authorLine}\n📞 ${phone}\n\n${esc(row.about)}`;
+    const summary = `${head}${mgmtReq}${sellerLine}\n${DEAL_RU[deal]} · ${row.type}\n🏙 ${esc(city)}\n🏠 ${esc(row.building_name)}\n💰 ${row.price}\n📐 ${row.area} м² · 🛏 ${row.rooms} комн. · 🏢 ${esc(row.floor)}\n📷 ${row.photos.length} фото${geoLine}${authorLine}\n📞 ${phone}${phoneVerified ? " ✅ подтверждён" : ""}\n\n${esc(row.about)}`;
     const kb = verdict.approve
       ? { inline_keyboard: [[{ text: "❌ Снять с публикации", callback_data: `rj:${ins.id}` }], [{ text: "📍 Исправить гео", callback_data: `eg:${ins.id}` }, { text: "✏️ Редактировать текст", callback_data: `et:${ins.id}` }]] }
       : modButtons(ins.id);

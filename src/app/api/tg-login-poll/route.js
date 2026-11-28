@@ -31,7 +31,10 @@ export async function GET(req) {
     perms = Array.isArray(su?.permissions) && su.permissions.length ? su.permissions : (su?.is_admin ? ["moderate", "managed", "news", "realtors", "users"] : []);
   } catch (e) { console.error("site_users tg-bot:", e?.message); }
   const session = signSession({ id: uid, name: data.name || "", username: data.username || "", ...(perms.length ? { perms } : {}), exp: Date.now() + 30 * 24 * 3600 * 1000 });
-  const res = Response.json({ ok: true });
+  // Номер, подтверждённый в боте кнопкой «Поделиться номером» (sql/043). Нет колонки → просто без номера.
+  let phone = "";
+  try { const { data: pv } = await supa.from("site_users").select("phone_verified").eq("tg_user_id", uid).maybeSingle(); phone = pv?.phone_verified || ""; } catch { phone = ""; }
+  const res = Response.json({ ok: true, ...(phone ? { phone } : {}) });
   res.headers.append("Set-Cookie", `bx_session=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 24 * 3600}`);
   return res;
 }
