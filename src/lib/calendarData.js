@@ -67,7 +67,7 @@ async function googleText() {
   const url = process.env.BAYLUX_ICAL_URL;
   if (!url) return null;
   if (gCache.text && Date.now() - gCache.at < 120e3) return gCache.text;
-  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7000) });
+  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error("ical " + r.status);
   const text = await r.text();
   if (!text.includes("BEGIN:VCALENDAR")) throw new Error("ical format");
@@ -93,5 +93,12 @@ export async function loadGoogle(fromDay, toDay) {
       }
     }));
     return { state: "ok", rows };
-  } catch { return { state: "error", rows: [] }; }
+  } catch (e) {
+    // Причина для логов Vercel, без самой ссылки (она секретная).
+    const m = String(e?.message || "");
+    const why = e?.name === "TimeoutError" || e?.name === "AbortError" || /timeout|aborted/i.test(m) ? "timeout 15s"
+      : /^ical (\d+|format)$/.test(m) ? m.slice(5) : /fetch failed|ENOTFOUND|ECONN|network/i.test(m) ? "network" : "parse: " + (e?.name || "Error");
+    console.error("ical (calendar google layer):", why);
+    return { state: "error", rows: [] };
+  }
 }

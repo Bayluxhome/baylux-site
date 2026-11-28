@@ -64,6 +64,7 @@ export async function POST(req) {
       headers = { "xi-api-key": process.env.ELEVENLABS_API_KEY };
       fd.append("model_id", process.env.STT_MODEL || "scribe_v1");
       fd.append("file", blob, "voice." + ext);
+      fd.append("tag_audio_events", "false"); // без пометок звуков вида (laughter), [dial tone]
       // Язык не навязываем жёстко: посетитель может говорить не на языке интерфейса. Подсказка только если задана STT_FORCE_LANG=1.
       if (lang && process.env.STT_FORCE_LANG === "1") fd.append("language_code", ISO3[lang]);
     } else {
@@ -79,7 +80,8 @@ export async function POST(req) {
       return Response.json({ ok: false, error: "provider" }, { status: 502 });
     }
     const j = await r.json().catch(() => ({}));
-    const text = String(j.text || "").replace(/\s+/g, " ").trim().slice(0, 1000);
+    // Страховка: звуковые пометки в скобках ([dial tone], (music), *laughs*) вырезаем; осталась пустота → «не расслышала».
+    const text = String(j.text || "").replace(/\[[^\]\n]{0,40}\]|\((?:[a-zа-яё ]{2,30})\)|\*[^*\n]{1,30}\*/gi, " ").replace(/\s+/g, " ").replace(/^[\s.,!?…-]+$/, "").trim().slice(0, 1000);
     if (!text) return Response.json({ ok: false, error: "empty" });
     return Response.json({ ok: true, text });
   } catch (e) {

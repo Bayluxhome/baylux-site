@@ -132,7 +132,7 @@ function fallbackReply(found, lang) {
   out.items.slice(0, 5).forEach((c, i) => {
     const txt = found.name === "search_new_buildings"
       ? [c.name, c.district, c.facts].filter(Boolean).join(", ")
-      : [c.title, c.price, c.address].filter(Boolean).join(", ");
+      : [c.title, c.price, c.address, c.distance].filter(Boolean).join(", ");
     lines.push(`${i + 1}. ${txt}: ${c.url}`);
   });
   if (out.catalog_url && out.total > out.items.length) lines.push(`${f.all}: ${out.catalog_url}`);
@@ -144,7 +144,7 @@ function homeExtras(found, ctx) {
   const out = {};
   if (found && found.name === "search_listings" && Array.isArray(found.out?.items)) {
     out.cards = found.out.items.slice(0, 5).map((c) => ({
-      id: String(c.id), title: c.title || "", price: c.price || "", address: [c.address, c.city].filter(Boolean).join(", "),
+      id: String(c.id), title: c.title || "", price: c.price || "", address: [c.address, c.city, c.distance].filter(Boolean).join(", "),
       url: String(c.url || "").replace(/^https?:\/\/[^/]+/, ""), img: ctx.cardImg?.get(String(c.id)) || "",
     }));
     if (found.out.catalog_url) out.catalogUrl = String(found.out.catalog_url).replace(/^https?:\/\/[^/]+/, "");

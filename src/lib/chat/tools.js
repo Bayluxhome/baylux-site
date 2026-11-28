@@ -10,7 +10,9 @@ import { newToken, itemSnapshot } from "@/lib/collections";
 import { deliverLead, listingForLead } from "@/lib/leads";
 import { getUsdGel } from "@/lib/rate";
 import { SITE_URL } from "@/config";
-import { searchUnits } from "./search";
+import { searchUnits, normCity } from "./search";
+import { findLandmark } from "@/data/landmarks";
+import { geocodeInCity } from "@/lib/geocode";
 import { createSubscription } from "./subscribe";
 import { searchComplexes } from "./newbuild";
 import { getPublishedComplexes } from "@/lib/complexes";
@@ -74,6 +76,25 @@ export function plusRooms(text) {
   return uniq.length === 1 ? uniq[0] : null;
 }
 
+// «Возле / рядом / около / у X» в сообщении клиента (T-20261128-08): страховка, если модель не передала near.
+const NEAR_WORDS = /(?:^|[^a-zа-яё])(возле|рядом|около|недалеко|неподал[её]ку|поблизости|вблизи|близко к|near|nearby|close to|next to|not far|walking distance|yak[ıi]n)(?![a-zа-яё])|ახლოს|მახლობლად|სიახლოვეს/i;
+// Адрес или место не из справочника → точка через геокодер сайта (MapTiler, тот же, что ставит гео объявлениям).
+// Не дольше 4 с; не нашлось → null (поиск скажет near_unresolved, а не выдумает точку).
+const geoCache = new Map();
+async function geocodeNear(text, cityArg) {
+  const city = normCity(Array.isArray(cityArg) ? cityArg[0] : String(cityArg || "").split(/[\/,]/)[0]) || "Батуми";
+  const key = city + "|" + text.toLowerCase();
+  if (geoCache.has(key)) return geoCache.get(key);
+  let pt = null;
+  try {
+    const g = await Promise.race([geocodeInCity(text, city), new Promise((r) => setTimeout(() => r(null), 4000))]);
+    if (g && typeof g.lat === "number" && typeof g.lng === "number") pt = { lat: g.lat, lng: g.lng, label: text };
+  } catch { pt = null; }
+  if (geoCache.size > 500) geoCache.clear();
+  geoCache.set(key, pt);
+  return pt;
+}
+
 export async function runSearch(input, ctx) {
   let units;
   try { units = await publicUnits(ctx); }
@@ -88,8 +109,16 @@ export async function runSearch(input, ctx) {
     if (r === pr + 1 || r === null) input = { ...input, rooms: pr };
     if (Number(input.rooms) === pr) roomsNote = `${pr}+1 = ${pr} ${pr === 1 ? "спальня" : "спальни"} + гостиная; на сайте это rooms=${pr}. Скажи клиенту, как поняла.`;
   }
+  // Ориентир: из параметра near; если модель его не передала, а клиент написал «возле стадиона», берём из сообщения.
+  if (!String(input.near || "").trim() && NEAR_WORDS.test(String(ctx.userText || "")) && findLandmark(ctx.userText)) input = { ...input, near: findLandmark(ctx.userText).ru };
+  let nearPoint = null;
+  const nearText = String(input.near || "").trim().slice(0, 120);
+  if (nearText && !findLandmark(nearText)) {
+    nearPoint = await geocodeNear(nearText, input.city);
+    if (!nearPoint) ctx.flags?.push("near:unresolved");
+  }
   const rate = await getUsdGel();
-  const res = searchUnits(units, input, { rate, lang: ctx.lang });
+  const res = searchUnits(units, input, { rate, lang: ctx.lang, nearPoint });
   if (roomsNote) res.rooms_note = roomsNote;
   res.items = res.items.map((c) => ({ ...c, url: SITE_URL + c.url }));
   if (res.catalog_url) res.catalog_url = SITE_URL + res.catalog_url;

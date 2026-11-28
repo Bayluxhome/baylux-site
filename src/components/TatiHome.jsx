@@ -271,7 +271,7 @@ export default function TatiHome({ count = 0, lab = false }) {
         const fd = new FormData();
         fd.append("audio", blob, "voice"); fd.append("lang", lang);
         const j = await fetch("/api/tati/stt", { method: "POST", body: fd }).then((r) => r.json());
-        if (j.ok && j.text) putText(j.text, t("th_mic_check")); else setHint(j.error === "off" ? t("th_mic_off") : t("th_mic_fail"));
+        if (j.ok && j.text) putText(j.text, t("th_mic_check")); else setHint(j.error === "off" ? t("th_mic_off") : j.error === "empty" ? t("th_mic_empty") : t("th_mic_fail"));
       } catch { setHint(t("th_mic_fail")); }
       setMic("idle");
     };

@@ -7,6 +7,31 @@
 // Подписи карточек (тип, город, адрес, «/ мес», «цена по запросу») — на языке клиента (opts.lang),
 // адрес через formatAddress (lib/address.js, без импортов): без смеси алфавитов в одном слове.
 import { formatAddress } from "../address.js";
+import { findLandmark, distanceM } from "../../data/landmarks.js";
+
+// ── Поиск «возле ориентира» (T-20261128-08) ──
+// Точка объявления: своя, иначе точка дома. Нет координат → в поиске по расстоянию не участвует.
+function unitPt(u) {
+  const lat = u.lat != null ? u.lat : u.building?.lat, lng = u.lng != null ? u.lng : u.building?.lng;
+  return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : null;
+}
+const NEAR_RADII = [800, 1500, 2500]; // шаги расширения радиуса, м
+const tierOf = (u) => u.building?.tier || 1; // 4 наши, 3 собственники, 2 партнёры, 1 парсинг (data/source.js)
+// «≈700 м» / «≈1,4 км»
+function distLabel(m, lang) {
+  if (m < 950) return "≈" + Math.max(50, Math.round(m / 50) * 50) + (lang === "en" ? " m" : lang === "ka" ? " მ" : " м");
+  const km = (Math.round(m / 100) / 10).toFixed(1);
+  return "≈" + (lang === "en" ? km + " km" : km.replace(".", ",") + (lang === "ka" ? " კმ" : " км"));
+}
+function nearName(pt, lang) {
+  if (pt.lm) return pt.lm[lang] || pt.lm.ru;
+  return pt.label || "";
+}
+function nearTo(pt, lang) {
+  if (pt.lm) return pt.lm[lang + "_to"] || pt.lm.ru_to;
+  const x = String(pt.label || "").slice(0, 60);
+  return lang === "en" ? `to "${x}"` : lang === "ka" ? `მისამართამდე „${x}“` : `до адреса «${x}»`;
+}
 
 const COAST = new Set(["Батуми", "Кобулети", "Гонио", "Чакви", "Махинджаури", "Сарпи", "Квариати", "Уреки", "Поти"]);
 
@@ -328,8 +353,10 @@ function filterUnits(units, q, rate) {
   const { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a } = q;
   let list = Array.isArray(units) ? units : [];
   if (deal) list = list.filter((u) => u.deal === deal);
+  // Поиск по расстоянию от ориентира: только объявления с координатами, не дальше радиуса.
+  if (q.nearPt) list = list.filter((u) => { const d = q.distOf(u); return d != null && d <= (q.nearR || Infinity); });
   if (deal === "daily") list = list.filter((u) => ["apartment", "house"].includes(unitCat(u.type)));
-  if (cities.length) {
+  if (cities.length && !q.nearPt) { // при поиске от ориентира место задаёт расстояние, а не город в базе
     list = list.filter((u) => {
       const d = u.building?.district || "";
       if (cities.includes(d)) return true;
@@ -395,9 +422,12 @@ function widenSteps(q) {
   const steps = [];
   let cur = { ...q, a: { ...q.a } };
   const push = (code, mut) => { cur = { ...cur, a: { ...cur.a } }; mut(cur); steps.push({ code, q: cur }); };
+  // Ориентир: сначала шире радиус (800 → 1500 → 2500 м), остальные условия не трогаем.
+  if (!cur.nearPt && cur.altPt) push("district_by_distance", (c) => { c.nearPt = c.altPt; c.nearR = c.altPt.lm?.r || NEAR_RADII[0]; c.district = ""; });
+  if (cur.nearPt) for (const R of NEAR_RADII) if (R > cur.nearR) push("radius_" + R, (c) => { c.nearR = R; });
   if (cur.district) push("district_dropped", (c) => { c.district = ""; });
   const near = [...new Set(cur.cities.map((c) => NEAR_CITY[c]).filter(Boolean))];
-  if (near.length) push("nearby_city:" + near.join(","), (c) => { c.cities = [...new Set([...c.cities, ...near])]; });
+  if (near.length && !cur.nearPt) push("nearby_city:" + near.join(","), (c) => { c.cities = [...new Set([...c.cities, ...near])]; });
   if (cur.a.area_min || cur.a.area_max || cur.a.floor_min || cur.a.floor_max) push("area_floor_dropped", (c) => { c.a.area_min = c.a.area_max = c.a.floor_min = c.a.floor_max = 0; });
   if (cur.ppmMin || cur.ppmMax) push("price_per_m2_dropped", (c) => { c.ppmMin = c.ppmMax = 0; });
   if (cur.rooms != null && !Number.isNaN(cur.rooms)) push("rooms_dropped", (c) => { c.rooms = null; });
@@ -405,11 +435,13 @@ function widenSteps(q) {
   if (cur.type) push("type_dropped", (c) => { c.type = ""; });
   if (cur.nearSea) push("near_sea_dropped", (c) => { c.nearSea = false; });
   if (cur.bmax || cur.bmin) push("budget_dropped", (c) => { c.bmax = 0; c.bmin = 0; c.nearestTo = q.bmax || q.bmin; });
-  if (cur.cities.length) push("city_dropped", (c) => { c.cities = []; });
+  // Рядом с ориентиром (до 2,5 км) по этой сделке нет вообще ничего: показываем ближайшие, сколько бы до них ни было.
+  if (cur.nearPt) push("near_far", (c) => { c.nearR = Infinity; });
+  if (cur.cities.length && !cur.nearPt) push("city_dropped", (c) => { c.cities = []; });
   return steps;
 }
 
-export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen = true } = {}) {
+export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen = true, nearPoint = null } = {}) {
   const a = args || {};
   const sortArg = String(a.sort || "").toLowerCase();
   const limit = Math.min(5, Math.max(1, parseInt(a.limit, 10) || 5));
@@ -450,12 +482,39 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     dTowns.forEach((t) => { if (!cities.includes(t)) cities.push(t); });
     district = dWords.filter((w) => !knownTown(w) && !/^(или|и|or|and|ve|veya|ან|და)$/i.test(w)).join(" ");
   }
+  // Ориентир: параметр near (название из справочника или адрес, который сервер уже превратил в точку nearPoint).
+  // Страховка: модель прислала ориентир в district («стадион») → тоже ищем по расстоянию, а не по тексту адреса.
+  const nearText = String(a.near || "").trim().slice(0, 120);
+  let nearPt = null, nearUnresolved = "", altPt = null;
+  const lmNear = nearText ? findLandmark(nearText) : null;
+  if (lmNear) nearPt = { lat: lmNear.lat, lng: lmNear.lng, lm: lmNear };
+  else if (nearText && nearPoint && typeof nearPoint.lat === "number" && typeof nearPoint.lng === "number") nearPt = { lat: nearPoint.lat, lng: nearPoint.lng, label: nearPoint.label || nearText };
+  else if (nearText) { nearUnresolved = nearText; if (!district) district = nearText.toLowerCase(); }
+  if (district) {
+    const lmD = findLandmark(district);
+    if (lmD && nearPt) district = "";
+    else if (lmD && !lmD.town && lmD.key !== "new_boulevard") { nearPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD }; district = ""; }
+    // «Новый бульвар» сначала ищем по улицам района (как раньше); если по тексту пусто, тогда по расстоянию.
+    else if (lmD && !lmD.town) altPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD };
+  }
+  const refPt = nearPt || altPt;
+  const rIn = Math.round(Number(a.radius_m) || 0);
+  const nearR0 = nearPt ? Math.min(5000, Math.max(200, rIn || nearPt.lm?.r || NEAR_RADII[0])) : 0;
+  const dCache = new Map();
+  const distOf = (u) => {
+    if (!refPt) return null;
+    if (dCache.has(u)) return dCache.get(u);
+    const p = unitPt(u);
+    const d = p ? distanceM(refPt.lat, refPt.lng, p.lat, p.lng) : null;
+    dCache.set(u, d);
+    return d;
+  };
   const nearSea = a.near_sea === true || a.near_sea === "true";
   const ppmMax = Number(a.price_per_m2_max) || 0, ppmMin = Number(a.price_per_m2_min) || 0;
   const byPpm = (ppmMax > 0 || ppmMin > 0) && sortArg !== "price_asc" && sortArg !== "price_desc" || sortArg === "ppm_asc";
   const sort = SORTS.has(sortArg) ? sortArg : (byPpm ? "ppm_asc" : "");
 
-  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a: { ...a }, nearestTo: 0 };
+  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt };
   let { list, relaxed } = filterUnits(units, q0, rate);
   const exactTotal = list.length;
   let used = q0;
@@ -476,8 +535,12 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   const fst = new Map();
   if (featKeys.length) for (const u of list) fst.set(u, featureState(u, featKeys));
   const fScore = (u) => { const s = fst.get(u); return s ? s.yes.length - 10 * s.no.length : 0; };
+  // От ориентира: по расстоянию полосами по 300 м, внутри полосы наши и собственники выше (tier), затем ближе.
+  const byDist = !!used.nearPt && !sort;
+  const dOf = (u) => { const d = distOf(u); return d == null ? 1e9 : d; };
   const ranked = [...list].sort((x, y) =>
     (featKeys.length ? fScore(y) - fScore(x) : 0) ||
+    (byDist ? (Math.floor(dOf(x) / 300) - Math.floor(dOf(y) / 300)) || (tierOf(y) - tierOf(x)) || (dOf(x) - dOf(y)) : 0) ||
     (near ? Math.abs((priceUsd(x, rate) || 1e12) - near) - Math.abs((priceUsd(y, rate) || 1e12) - near) : 0) ||
     (wantOffice ? (unitCat(y.type) === "office") - (unitCat(x.type) === "office") : 0) ||
     (used.cities.length > 1 && cities.length ? (cities.includes(y.building?.district) ? 1 : 0) - (cities.includes(x.building?.district) ? 1 : 0) : 0) ||
@@ -487,6 +550,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     (sort === "newest" ? String(y.created_at || "").localeCompare(String(x.created_at || "")) : 0) ||
     (nearSea ? seaScore(y) - seaScore(x) : 0) ||
     ((y.boost || 0) - (x.boost || 0)) ||
+    (tierOf(y) - tierOf(x)) || // наши и собственники выше партнёров и парсинга (правило 26.11)
     String(y.created_at || "").localeCompare(String(x.created_at || "")));
 
   const linkCity = used.cities.length === 1 ? used.cities[0] : (used.cities.includes(city) && SUBURBS.has(city) && used.cities.length > 1 ? used.cities.find((c) => !SUBURBS.has(c)) || city : city);
@@ -495,9 +559,13 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     const c = toCard(u, rate, lang);
     const s = fst.get(u);
     if (s && (s.yes.length || s.no.length)) c.features = { ...(s.yes.length ? { yes: s.yes } : {}), ...(s.no.length ? { no: s.no } : {}) };
+    if (used.nearPt) {
+      const d = distOf(u);
+      if (d != null) { c.distance_m = Math.round(d); c.distance = distLabel(d, langOf(lang)) + " " + nearTo(used.nearPt, langOf(lang)); }
+    }
     return c;
   });
-  const res = { total: list.length, shown: items.length, sort: sort || "recommended", items, relaxed, catalog_url: link.url, catalog_exact: link.exact && !relaxed.length && !widened.length && !["office", "commercial"].includes(used.type) && cities.length <= 1 && !dTowns.length };
+  const res = { total: list.length, shown: items.length, sort: sort || "recommended", items, relaxed, catalog_url: link.url, catalog_exact: link.exact && !used.nearPt && !relaxed.length && !widened.length && !["office", "commercial"].includes(used.type) && cities.length <= 1 && !dTowns.length };
   if (featKeys.length || featUnknown.length) {
     // Признаки не фильтруют выдачу: в объявлениях их почти не указывают (газ ~2%, ЦО ~1%).
     const allYes = featKeys.length ? list.filter((u) => { const s = fst.get(u); return s && s.yes.length === featKeys.length; }).length : 0;
@@ -505,6 +573,20 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     if (featUnknown.length) res.features_unknown = featUnknown;
     res.features_confirmed = allYes;
     res.features_note = "Эти условия НЕ фильтр: в объявлениях они почти не указаны. total посчитан без них. Варианты, где условие подтверждено (features.yes), стоят первыми. Покажи варианты и скажи, что наличие остальных условий уточним у владельца. Не говори, что вариантов нет.";
+  }
+  if (used.nearPt) {
+    const lg = langOf(lang);
+    const usedR = used.nearR;
+    const nearPt = used.nearPt, nearR0 = q0.nearPt ? q0.nearR : (used.nearPt.lm?.r || NEAR_RADII[0]);
+    const nearest = list.length ? Math.round(Math.min(...list.map(dOf))) : null;
+    res.near = { place: nearName(nearPt, lg), radius_m: Number.isFinite(usedR) ? usedR : null, asked_radius_m: nearR0, ...(nearest != null ? { nearest_m: nearest } : {}) };
+    const grew = widened.some((w) => /^radius_|^near_far$/.test(w));
+    res.near_note = "Поиск по расстоянию по прямой от ориентира «" + res.near.place + "». У каждого варианта есть distance: обязательно назови его клиенту. Варианты уже отсортированы от ближних к дальним."
+      + (grew ? " В радиусе " + nearR0 + " м подходящих нет, поиск расширен" + (Number.isFinite(usedR) ? " до " + usedR + " м" : " без ограничения расстояния") + ". Скажи честно: «ближе нет, вот ближайшие» и назови расстояние. Не говори «точных совпадений нет» и не говори «ничего нет»." : "");
+  }
+  if (nearUnresolved) {
+    res.near_unresolved = nearUnresolved;
+    res.near_note = "Ориентир или адрес «" + nearUnresolved + "» не удалось найти на карте, поиск шёл по тексту адресов. Не утверждай, что варианты рядом с ним: покажи найденное и попроси клиента назвать улицу или известное место рядом.";
   }
   if (widened.length) {
     // Точно под запрос 0. Показаны ближайшие варианты, total — число вариантов после расширения.

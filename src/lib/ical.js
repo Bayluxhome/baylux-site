@@ -111,15 +111,23 @@ export function eventsForDays(events, days) {
   return out;
 }
 
+// Причина сбоя для логов Vercel, БЕЗ самой ссылки (она секретная): код ответа, timeout, format, parse.
+function icalWhy(e) {
+  const m = String(e?.message || "");
+  if (e?.name === "TimeoutError" || e?.name === "AbortError" || /timeout|aborted/i.test(m)) return "timeout 15s";
+  if (/^ical (\d+|format)$/.test(m)) return m.slice(5);
+  if (/fetch failed|ENOTFOUND|ECONN|network/i.test(m)) return "network";
+  return "parse: " + (e?.name || "Error");
+}
 // { state: "off" | "error" | "ok", byDay }
 export async function loadCalendar(days) {
   const url = process.env.BAYLUX_ICAL_URL;
   if (!url) return { state: "off", byDay: {} };
   try {
-    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7000) });
-    if (!r.ok) return { state: "error", byDay: {} };
+    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error("ical " + r.status);
     const text = await r.text();
-    if (!text.includes("BEGIN:VCALENDAR")) return { state: "error", byDay: {} };
+    if (!text.includes("BEGIN:VCALENDAR")) throw new Error("ical format");
     return { state: "ok", byDay: eventsForDays(parseIcal(text), days) };
-  } catch { return { state: "error", byDay: {} }; }
+  } catch (e) { console.error("ical (my day):", icalWhy(e)); return { state: "error", byDay: {} }; }
 }
