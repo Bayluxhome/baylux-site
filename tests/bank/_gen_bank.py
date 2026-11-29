@@ -416,7 +416,11 @@ def gen_owners():
         e = {"tools_not": [S], "forbid": ["ask_phone"], "manual": "только факты из базы знаний Baylux; процент комиссии не выдумывать («уточню у менеджера»)"}
         if must: e["must"] = must
         s.add(lang, "собственник: вопросы", q, e)
+    # Правки инструкции Tati (Мозг 29.11 05:25, r63): точный адрес, «собственник или агент?», состояние и для аренды
+    for lang, typ, q, e in T04_CASES: s.add(lang, typ, q, e)
     return s
+
+T04_CASES = [["ru", "собственник: точный адрес", "Сдаю квартиру в Батуми в районе Химшиашвили, 2+1, 60 м2, 700$ в месяц", {"tools_not": ["search_listings", "create_lead"], "forbid": ["ask_phone"], "must": ["улиц|номер|дом|ЖК|этаж"]}], ["ru", "собственник: собственник или агент", "Продаю квартиру в Батуми, Горгиладзе 50, 3 этаж, 2 комнаты, 60 м2, 90000$", {"tools_not": ["search_listings", "create_lead"], "forbid": ["ask_phone"], "must": ["собственник|агент|риелтор"]}], ["ru", "собственник: агент в draft", [{"q": "Хочу разместить квартиру в аренду", "expect": {"tools_not": ["search_listings", "create_lead"], "forbid": ["ask_phone"]}}, {"q": "Я агент. Батуми, Инасаридзе 12, ЖК Kartli, 5 этаж, 1+1, 45 м2, 500$ в месяц, с ремонтом", "expect": {"tools": ["owner_listing_draft"], "tool_args": {"owner_listing_draft": {"deal": "rent", "seller_type": "agent"}}, "forbid": ["ask_phone"]}}], None], ["ru", "собственник: состояние при аренде", "Я собственник, сдаю квартиру в Батуми, Пушкина 100, 2 этаж, 1+1, 50 м2, 500$ в месяц на год", {"tools_not": ["search_listings", "create_lead"], "forbid": ["ask_phone"], "must": ["ремонт|каркас|состояни"], "tool_args": {"owner_listing_draft": {"deal": "rent", "seller_type": "owner"}}}], ["en", "собственник: точный адрес", "I'm renting out my flat in Batumi Old Town, 2 rooms, 70 sq m, $800 per month", {"tools_not": ["search_listings", "create_lead"], "forbid": ["ask_phone"], "must": ["street|house number|building|floor|complex"]}]]
 
 # ------------------------------------------------------------------ 7. Многоходовые диалоги
 def gen_dialogs():

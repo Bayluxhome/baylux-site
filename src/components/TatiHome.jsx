@@ -474,7 +474,7 @@ export default function TatiHome({ count = 0, lab = false }) {
       const payload = {
         deal: draft.deal, type: draft.type, city: draft.city, address: draft.address, price: String(draft.price), currency: draft.currency,
         rooms: String(draft.rooms ?? ""), area: String(draft.area || ""), floor: draft.floor || "", about, amenities: draft.amenities || [], condition: draft.condition || "",
-        contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: "owner", ...(lab ? { isTest: true } : {}),
+        contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: draft.seller_type === "agent" ? "agent" : "owner", ...(lab ? { isTest: true } : {}),
       };
       const r = await fetch("/api/add-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));

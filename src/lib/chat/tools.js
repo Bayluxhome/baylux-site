@@ -288,6 +288,7 @@ export function runOwnerDraft(input, ctx) {
     amenities: [...new Set((Array.isArray(input.amenities) ? input.amenities : []).map(canonAmenity).filter(Boolean))].slice(0, 18),
     description: String(input.description || "").trim().slice(0, 1500),
     condition: normCondition(input.condition) || "", // состояние: каркас / с ремонтом (T-20261129-11)
+    seller_type: input.seller_type === "agent" ? "agent" : input.seller_type === "owner" ? "owner" : "", // собственник / агент (T-20261129-04)
   };
   return { ok: true, note: "Карточка объявления показана посетителю под твоим ответом. Коротко скажи: проверьте карточку, добавьте фото и подтвердите номер кнопкой под ней. Не говори, что объявление уже опубликовано. Телефон текстом не проси." };
 }
