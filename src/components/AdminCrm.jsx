@@ -3,10 +3,13 @@
 // Поля берутся из описания сущности (lib/crm.js), все тексты — из словаря (RU/EN/KA).
 // Сохранение — /api/admin/crm (право проверяет сервер). Удаления нет.
 // Объекты (T-20261129-16): кнопка «На сайт», «Выложить отмеченные», фото пачкой или по ссылке myhome / korter.
-import { useMemo, useState } from "react";
+// Собственники (T-20261129-16, Дмитрий 29.11 14:12): у каждого его объекты строками (адрес, сдаёт / продаёт, цена, статус, на сайте),
+// фильтры, поиск по адресу / ЖК / телефону / имени, «уточнить объект», архив (без объекта и без ответа 30+ дней, не удаляется).
+import { useEffect, useMemo, useState } from "react";
 import { useLang } from "@/components/LangContext";
 import { CRM } from "@/lib/crm";
 import { compressImage } from "@/lib/imageCompress";
+import { objectGaps, objectEmpty, lastNoteDate, siteLink, onSite, channelExtra, notesWithoutChannel } from "@/lib/crmParse";
 
 const LOCALE = { ru: "ru-RU", en: "en-GB", ka: "ka-GE" };
 const STATUS_COLOR = { free: "#1a7f37", showing: "#96690c", rented: "#1F5C99", sold: "#4a5b70" };
@@ -28,6 +31,16 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
   const [sel, setSel] = useState([]);   // отмеченные объекты для «Выложить отмеченные»
   const [pub, setPub] = useState({});   // id объекта → { busy | ok | err, url }
   const [bulk, setBulk] = useState(false);
+  const isOwn = entity === "owners";
+  const [objs, setObjs] = useState(null);   // объекты CRM для списка собственников (null = загрузка)
+  const [ofl, setOfl] = useState("all");    // фильтр собственников
+  const [arch, setArch] = useState(false);  // показывать архив
+  useEffect(() => {
+    if (!isOwn || !sqlReady) return;
+    let live = true;
+    fetch("/api/admin/crm/parse", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (live) setObjs(Array.isArray(j.objects) ? j.objects : []); }).catch(() => { if (live) setObjs([]); });
+    return () => { live = false; };
+  }, [isOwn, sqlReady]);
 
   const refLabel = (ref, id) => (refs[ref] || []).find((x) => x.id === id)?.label || "";
   const fltField = def.filter ? def.fields.find((f) => f.key === def.filter) : null;
@@ -50,6 +63,75 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, q, flt, lang]);
+
+  // ── Собственники: объекты строками, фильтры, архив ──
+  const OFL = ["all", "rent", "sale", "free", "rented", "site", "nosite", "check"];
+  const own = useMemo(() => {
+    if (!isOwn) return null;
+    const by = new Map();
+    (objs || []).forEach((o) => { if (o.owner_id) { if (!by.has(o.owner_id)) by.set(o.owner_id, []); by.get(o.owner_id).push(o); } });
+    const now = Date.now();
+    const info = new Map();
+    rows.forEach((r) => {
+      const os = by.get(r.id) || [];
+      const last = lastNoteDate([r.notes, ...os.map((o) => o.notes), ...os.map((o) => o.confirmed_at || "")]);
+      const archived = objs != null && (os.length === 0 || os.every(objectEmpty)) && (!last || now - last > 30 * 864e5);
+      info.set(r.id, { os, archived, last });
+    });
+    const test = (r, k) => {
+      const os = info.get(r.id).os;
+      if (k === "rent") return os.some((o) => o.deal === "rent" || o.deal === "daily");
+      if (k === "sale") return os.some((o) => o.deal === "sale");
+      if (k === "free") return os.some((o) => !o.status || o.status === "free" || o.status === "showing");
+      if (k === "rented") return os.some((o) => o.status === "rented");
+      if (k === "site") return os.some(onSite);
+      if (k === "nosite") return !os.some(onSite);
+      if (k === "check") return os.length === 0 || os.some((o) => objectGaps(o).length > 0);
+      return true;
+    };
+    const s = q.trim().toLowerCase(), sd = s.replace(/\D/g, "");
+    const match = (r) => {
+      if (!s) return true;
+      const os = info.get(r.id).os;
+      const hay = [r.name, r.contact, ...os.map((o) => `${o.address || ""} ${o.complex || ""}`)].join(" ").toLowerCase();
+      if (hay.includes(s)) return true;
+      return sd.length >= 4 && String(r.phone || "").replace(/\D/g, "").includes(sd);
+    };
+    const pool = rows.filter((r) => arch || !info.get(r.id).archived);
+    const counts = Object.fromEntries(OFL.map((k) => [k, pool.filter((r) => test(r, k)).length]));
+    const list = pool.filter((r) => test(r, ofl) && match(r));
+    return { info, counts, list, archCount: rows.filter((r) => info.get(r.id).archived).length };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOwn, objs, rows, q, ofl, arch]);
+  const list = isOwn && own ? own.list : shown;
+
+  const fmtDate = (v) => { try { const d = new Date(String(v).length === 10 ? v + "T00:00:00" : v); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(LOCALE[lang] || "ru-RU", { day: "2-digit", month: "2-digit" }); } catch { return ""; } };
+  const money = (o) => (o.price != null && o.price !== "" ? `${Number(o.price).toLocaleString(LOCALE[lang] || "ru-RU")} ${o.currency === "GEL" ? "₾" : o.currency === "EUR" ? "€" : "$"}` : "");
+  const gapTag = (o) => {
+    const g = objectGaps(o);
+    return g.length ? <span style={{ color: "#fff", background: "#b42318", borderRadius: 6, padding: "1px 7px", fontSize: 12, fontWeight: 600 }}>{t("crm_ow_clarify")}: {g.map((x) => t("crm_ow_r_" + x)).join(", ")}</span> : null;
+  };
+  const objLine = (o) => {
+    const dealK = o.deal === "sale" ? "crm_ow_sells" : o.deal ? "crm_ow_rents" : "";
+    const st = o.status === "sold" ? t("crm_ow_sold") : o.status === "rented" ? `${t("crm_ow_rented")}${o.svobodna_s ? ` ${t("crm_ow_till")} ${fmtDate(o.svobodna_s)}` : ""}` : o.status === "showing" ? t("crm_o_status_showing") : t("crm_ow_free");
+    const link = siteLink(o);
+    const kind = [o.type && o.type !== "apartment" ? t("crm_o_type_" + o.type) : "", o.rooms, o.area != null && o.area !== "" ? `${o.area} м²` : "", o.floor ? `${o.floor} ${t("crm_ow_floor")}` : ""].filter(Boolean).join(" · ");
+    return (
+      <div key={o.id} style={{ display: "flex", gap: "4px 10px", flexWrap: "wrap", alignItems: "center", fontSize: 13, padding: "6px 8px", background: "var(--bg-soft, #f6f7f9)", borderRadius: 8 }}>
+        {dealK && <b style={{ color: o.deal === "sale" ? "#7a3e9d" : "#1F5C99" }}>{t(dealK)}</b>}
+        <span style={{ color: "var(--navy)", fontWeight: 600 }}>{o.address || "—"}</span>
+        {o.complex && <span>{t("crm_ow_complex")} {o.complex}</span>}
+        {kind && <span>{kind}</span>}
+        {money(o) && <b>{money(o)}</b>}
+        <span style={{ color: STATUS_COLOR[o.status] || STATUS_COLOR.free, fontWeight: 600 }}>{st}</span>
+        {onSite(o)
+          ? (link ? <a href={link} target="_blank" rel="noopener noreferrer" style={{ color: "#1a7f37", fontWeight: 600 }}>{t("crm_ow_on_site")} ↗</a> : <span style={{ color: "#1a7f37", fontWeight: 600 }}>{t("crm_ow_on_site")}</span>)
+          : <span style={{ color: "var(--ink-soft)" }}>{t("crm_ow_not_site")}{o.vykladka && o.vykladka !== "published" ? ` (${t("crm_o_vykladka_" + o.vykladka)})` : ""}</span>}
+        {o.confirmed_at && <span style={{ color: "var(--ink-soft)" }}>{t("crm_ow_confirmed")} {fmtDate(o.confirmed_at)}</span>}
+        {gapTag(o)}
+      </div>
+    );
+  };
 
   function open(row) {
     const init = {};
@@ -221,7 +303,7 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 16 }}>
         <button type="button" className="btn btn-navy" disabled={needSql || edit === "new"} style={{ padding: "9px 14px", fontSize: 14 }} onClick={() => open(null)}>+ {t("crm_add_" + entity)}</button>
         {isObj && <button type="button" className="btn btn-gold" disabled={bulk || !sel.length} style={{ padding: "9px 14px", fontSize: 14 }} onClick={publishMany}>{t("crm_pub_bulk")}{sel.length ? ` (${sel.length})` : ""}</button>}
-        <label style={{ ...lab, minWidth: 220 }}>{t("crm_search")}<input style={inp} value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <label style={{ ...lab, minWidth: 220 }}>{t("crm_search")}<input style={inp} value={q} placeholder={isOwn ? t("crm_ow_search") : undefined} onChange={(e) => setQ(e.target.value)} /></label>
         {fltField && (
           <label style={lab}>{t("crm_f_" + fltField.key)}
             <select style={inp} value={flt} onChange={(e) => setFlt(e.target.value)}>
@@ -230,15 +312,28 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
             </select>
           </label>
         )}
-        <span style={{ color: "var(--ink-soft)", fontSize: 13, paddingBottom: 9 }}>{t("al_total")} {rows.length} · {t("al_shown")} {shown.length}</span>
+        <span style={{ color: "var(--ink-soft)", fontSize: 13, paddingBottom: 9 }}>{t("al_total")} {rows.length} · {t("al_shown")} {list.length}</span>
       </div>
 
       {isObj && <p style={{ color: "var(--ink-soft)", fontSize: 13, margin: "0 0 14px" }}>{t("crm_pub_hint")}</p>}
+      {isOwn && own && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "-4px 0 14px" }}>
+          {OFL.map((k) => (
+            <button key={k} type="button" className={ofl === k ? "btn btn-navy" : "btn btn-ghost"} style={{ padding: "5px 11px", fontSize: 13, ...(k === "check" && ofl !== k ? { color: "#b42318", borderColor: "#b42318" } : {}) }} onClick={() => setOfl(k)}>
+              {t("crm_ow_f_" + k)} · {objs == null ? "…" : own.counts[k]}
+            </button>
+          ))}
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, color: "var(--ink-soft)", marginLeft: 6 }}>
+            <input type="checkbox" checked={arch} onChange={(e) => setArch(e.target.checked)} /> {t("crm_ow_archive")} ({objs == null ? "…" : own.archCount})
+          </label>
+          <span style={{ fontSize: 12, color: "var(--ink-soft)", flexBasis: "100%" }}>{t("crm_ow_archive_hint")}</span>
+        </div>
+      )}
       {edit === "new" && <div style={{ marginBottom: 14 }}>{formBox}</div>}
 
-      {shown.length === 0 ? <p style={{ color: "var(--ink-soft)" }}>{t("crm_empty")}</p> : (
+      {list.length === 0 ? <p style={{ color: "var(--ink-soft)" }}>{t("crm_empty")}</p> : (
         <div style={{ display: "grid", gap: 10 }}>
-          {shown.map((r) => edit === r.id ? <div key={r.id}>{formBox}</div> : (
+          {list.map((r) => edit === r.id ? <div key={r.id}>{formBox}</div> : (
             <div key={r.id} style={{ background: "#fff", border: "1px solid var(--line)", borderLeft: `5px solid ${STATUS_COLOR[r.status] || "var(--gold)"}`, borderRadius: 10, padding: "12px 14px", display: "grid", gap: 6 }} {...dropProps(r)}>
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 {isObj && <input type="checkbox" aria-label={t("crm_pub_bulk")} checked={sel.includes(r.id)} disabled={bulk} onChange={(e) => setSel((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))} />}
@@ -246,15 +341,25 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
                 {entity === "owners" && r.commission_written && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>✓ {t("crm_f_commission_written")}</span>}
                 {entity === "objects" && r.status && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>{t("crm_o_status_" + r.status)}</span>}
                 {entity === "objects" && r.vykladka && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>{t("crm_f_vykladka")}: {t("crm_o_vykladka_" + r.vykladka)}</span>}
+                {isObj && gapTag(r)}
+                {isOwn && own && own.info.get(r.id)?.archived && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>{t("crm_ow_archive")}</span>}
                 <button type="button" className="btn btn-ghost" style={{ marginLeft: "auto", padding: "6px 12px", fontSize: 13 }} onClick={() => open(r)}>{t("crm_edit")}</button>
               </div>
               <div style={{ fontSize: 13, color: "var(--ink)", display: "flex", gap: "4px 16px", flexWrap: "wrap" }}>
-                {def.fields.filter((f) => f.key !== def.title && f.type !== "long" && !f.key.startsWith("url_") && !(f.type === "bool" && !r[f.key]) && show(f, r[f.key])).map((f) => (
+                {isOwn && (r.channel || channelExtra(r.notes)) && <span><span style={{ color: "var(--ink-soft)" }}>{t("crm_f_channel")}:</span> {[r.channel ? show(def.fields.find((f) => f.key === "channel"), r.channel) : "", channelExtra(r.notes)].filter(Boolean).join(" · ")}</span>}
+                {def.fields.filter((f) => !(isOwn && f.key === "channel") && f.key !== def.title && f.type !== "long" && !f.key.startsWith("url_") && !(f.type === "bool" && !r[f.key]) && show(f, r[f.key])).map((f) => (
                   <span key={f.key}><span style={{ color: "var(--ink-soft)" }}>{t("crm_f_" + f.key)}:</span> {show(f, r[f.key])}</span>
                 ))}
                 {["url_myhome", "url_korter"].filter((k) => /^https?:\/\//.test(r[k] || "")).map((k) => <a key={k} href={r[k]} target="_blank" rel="noopener noreferrer" style={{ color: "var(--navy)", fontWeight: 600 }}>{t("crm_f_" + k)} ↗</a>)}
               </div>
-              {def.fields.filter((f) => f.type === "long" && r[f.key]).map((f) => <div key={f.key} style={{ fontSize: 14, color: "var(--ink)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r[f.key]}</div>)}
+              {isOwn && own && (
+                <div style={{ display: "grid", gap: 6 }}>
+                  {objs == null ? <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>{t("crm_ow_loading")}</span>
+                    : own.info.get(r.id).os.length ? own.info.get(r.id).os.map(objLine)
+                    : <span style={{ fontSize: 13, color: "#b42318", fontWeight: 600 }}>{t("crm_ow_no_obj")}</span>}
+                </div>
+              )}
+              {def.fields.filter((f) => f.type === "long" && r[f.key]).map((f) => { const txt = isOwn && f.key === "notes" ? notesWithoutChannel(r[f.key]) : r[f.key]; return txt ? <div key={f.key} style={{ fontSize: 14, color: "var(--ink)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{txt}</div> : null; })}
               {isObj && objBox(r)}
             </div>
           ))}

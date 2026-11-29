@@ -21,6 +21,7 @@ import { publishApproved } from "@/lib/autoModeration";
 import { revalidateListings } from "@/lib/cache";
 import { slugify } from "@/data/sheet";
 import { verifySession, isSuperAdmin, can } from "@/lib/session";
+import { parseObject } from "@/lib/crmParse";
 
 export const CONFIRM_DAYS = 7;      // выкладываем только подтверждённые собственником не позже 7 дней назад
 export const MAX_PHOTOS = 15;
@@ -558,6 +559,10 @@ export async function importCrmItem(item, who, cleanOwner, cleanObject) {
   const ex = await supa.from("crm_objects").select("id").eq("ext_id", ext).limit(1).maybeSingle();
   if (ex.error) return { ok: false, ext_id: ext, reason: noColumn(ex.error) ? "sql_needed" : "db" };
   if (!ex.data && !patch.address) return { ok: false, ext_id: ext, reason: "bad_field", field: "address" };
+  if (!ex.data) {                                                  // новый объект: разобрать имя и заметки Штаба в пустые поля (Дмитрий 29.11 14:12)
+    const { patch: pp } = parseObject(patch, item.owner && typeof item.owner === "object" ? item.owner : null);
+    for (const [k, v] of Object.entries(pp)) if (k === "address" || patch[k] == null || patch[k] === "") patch[k] = v;
+  }
   const r = ex.data
     ? await supa.from("crm_objects").update({ ...patch, updated_at: nowIso }).eq("id", ex.data.id).select("*").maybeSingle()
     : await supa.from("crm_objects").insert({ ...patch, ext_id: ext, created_by: who, updated_at: nowIso }).select("*").maybeSingle();
