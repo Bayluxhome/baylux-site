@@ -40,7 +40,7 @@ export default function ContactsPage() {
             )}
             <a href={"tel:+" + COMPANY.phone}>📞 {t("co_phone")}: {fmtPhone(COMPANY.phone)}</a>
             <a href={"mailto:" + COMPANY.email}>✉️ {t("co_email")}: {COMPANY.email}</a>
-            <a href={waLink("Здравствуйте! Пишу с сайта Baylux.")} target="_blank" rel="noopener noreferrer">💬 WhatsApp: {WA_DISPLAY}</a>
+            <a href={waLink(t("wa_human_text"))} target="_blank" rel="noopener noreferrer">💬 {t("wa_human")}: {WA_DISPLAY}</a>
             <a href={"https://t.me/" + COMPANY.telegram} target="_blank" rel="noopener noreferrer">✈️ Telegram: @{COMPANY.telegram}</a>
             {COMPANY.businessHours && <div>🕒 {COMPANY.businessHours}</div>}
           </div>

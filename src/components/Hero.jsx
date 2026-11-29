@@ -59,7 +59,7 @@ export default function Hero({ count }) {
           </div>
           <div className="tg-hero-btns">
             <a className="tg-hero-btn" href={`https://t.me/${TG_CONTACT}`} target="_blank" rel="noopener"><TgIcon /><span>{t("hc_tg")}</span></a>
-            <a className="tg-hero-btn wa-hero-btn" href={`https://wa.me/${WA_PHONE}`} target="_blank" rel="noopener"><WaIcon /><span>{t("hc_wa")}</span></a>
+            <a className="tg-hero-btn wa-hero-btn" href={`https://wa.me/${WA_PHONE}?text=${encodeURIComponent(t("wa_human_text"))}`} target="_blank" rel="noopener"><WaIcon /><span>{t("wa_human")}</span></a>
           </div>
         </div>
         {(TG_CHANNELS.batumi || TG_CHANNELS.tbilisi) && (

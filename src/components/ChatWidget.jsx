@@ -48,8 +48,11 @@ function stripMd(s) {
 
 // Ссылки в ответе делаем кликабельными; остальной текст — как текст (без HTML из ответа).
 function Linkify({ text }) {
+  const lc = useLang() || {};
   const parts = String(text).split(/(https?:\/\/[^\s)]+)/g);
-  return parts.map((p, i) => /^https?:\/\//.test(p)
+  return parts.map((p, i) => /^https:\/\/wa\.me\//.test(p)
+    ? <a key={i} href={p.replace(/[.,;:!?]+$/, "")} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", background: "#167C3D", color: "#fff", borderRadius: 10, padding: "8px 12px", fontWeight: 600, fontSize: 13, textDecoration: "none", marginTop: 4 }}>{lc.t ? lc.t("wa_human") : "WhatsApp"}</a>
+    : /^https?:\/\//.test(p)
     ? <a key={i} href={p.replace(/[.,;:!?]+$/, "")} target="_blank" rel="noopener" style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{decodeSafe(p.replace(/[.,;:!?]+$/, "").replace(/^https?:\/\/(www\.)?bayluxhome\.com/, ""))}</a>
     : <span key={i}>{p}</span>);
 }

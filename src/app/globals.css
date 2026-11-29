@@ -1093,8 +1093,10 @@ body.th-lock{overflow:hidden}
 .th-follow-txt span{font-size:14px;color:#4A5868}
 .th-follow-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:10px;padding:10px 16px;font:600 14px Inter,sans-serif;cursor:pointer;border:0;text-decoration:none;color:#fff}
 .th-follow-btn:disabled{opacity:.6;cursor:default}
-.th-follow-tg{background:#1D7DB8}
-.th-follow-wa{background:#167C3D}
+.th-follow-tg{background:#1D7DB8;min-height:52px;padding:14px 26px;font-size:16px}
+.th-wa-human{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;padding:9px 14px;font:600 14px Inter,sans-serif;text-decoration:none;color:#0F6B33;background:#fff;border:1.5px solid #167C3D}
+.th-wa-human:hover{background:#F0FAF3}
+.th-wa-human:focus-visible{outline:3px solid #2B7BD6;outline-offset:2px}
 .th-follow-btn:hover{filter:brightness(1.08)}
 .th-follow-btn:focus-visible{outline:3px solid #2B7BD6;outline-offset:2px}
 body:has(.cookie-bar) .th-talk:not(.th-full){height:min(760px,calc(100vh - 190px))}

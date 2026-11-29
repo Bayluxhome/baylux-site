@@ -149,7 +149,7 @@ export default async function BuildingPage({ params }) {
                 <LeadButton className="btn btn-gold" type="Заявка по ЖК" typeKey="complex" object={bname} title={t("bld_lead")} source="building" listingId={sellerUnit ? sellerUnit.id : undefined}>{t("bld_lead")}</LeadButton>
                 {mode === "seller" && sellerPhone && <a className="seller-phone" href={`tel:+${sellerPhone}`}>📞 +{sellerPhone}</a>}
                 <div className="contact-btns">
-                  <WhatsAppContactButton className="btn btn-wa" phone={mode === "seller" ? sellerPhone : WA_PHONE} propertyId={b.slug} propertyTitle={bname} propertyUrl={`${SITE_URL}/${lang}/building/${b.slug}`}>💬 WhatsApp</WhatsAppContactButton>
+                  <WhatsAppContactButton className="btn btn-wa" phone={mode === "seller" ? sellerPhone : WA_PHONE} propertyId={b.slug} propertyTitle={bname} propertyUrl={`${SITE_URL}/${lang}/building/${b.slug}`}>💬 {t("wa_human")}</WhatsAppContactButton>
                   {(mode === "agency" || sellerTg) && (
                     <TelegramContactButton className="btn btn-tg" username={mode === "seller" ? sellerTg : TG_CONTACT} propertyId={b.slug} propertyTitle={bname} propertyPath={`/building/${b.slug}`}>✈️ Telegram</TelegramContactButton>
                   )}

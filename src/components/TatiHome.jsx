@@ -29,7 +29,7 @@ const AVATAR = "/tati-avatar.svg";
 const SUB_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=s_[A-Za-z0-9_-]+$/;
 // «Покажи на карте» (RU/EN/KA): короткая команда выполняется сразу на странице, без запроса к модели (п. H).
 const MAP_RE = /(покаж[а-яё]*|показать|открой[а-яё]*|посмотреть|глянуть)\s+(мне\s+)?(их\s+|это\s+|все\s+|всё\s+|варианты\s+|объекты\s+|квартиры\s+)?на\s+карте|^\s*на\s+карте[\s.!?]*$|show\s+(me\s+)?(them\s+|these\s+|it\s+|all\s+)?on\s+(the\s+|a\s+)?map|რუკაზე\s+(მაჩვენე|მიჩვენე|აჩვენე|ნახვა)|(მაჩვენე|მიჩვენე|აჩვენე)\s+რუკაზე|^\s*რუკაზე[\s.!?]*$/i;
-const WA_NUMBER = "995599200796"; // WhatsApp Baylux (до WhatsApp Business Platform подписка ведёт в этот чат)
+const WA_NUMBER = "995599200796"; // WhatsApp Baylux: только живая переписка с человеком (Дмитрий 29.11); подписки и уведомления только в Telegram
 
 const safeUrl = (u) => (typeof u === "string" && /^\/[A-Za-z0-9%_\-./?=&]*$/.test(u) ? u : "");
 const safeImg = (u) => (typeof u === "string" && (/^https:\/\//.test(u) || /^\/[^/]/.test(u)) ? u : "");
@@ -61,13 +61,17 @@ function stripMd(s) {
 }
 function decodeSafe(s) { try { return decodeURI(s); } catch { return s; } }
 function Reply({ text }) {
+  const lc = useLang() || {};
+  const t = lc.t || ((k) => "WhatsApp");
   return String(text).split(/\r?\n/).map((raw, i) => {
     const body = stripMd(raw);
     if (!body.trim()) return <div key={i} style={{ height: 6 }} />;
     const parts = body.split(/(https?:\/\/[^\s)]+)/g);
     return (
       <div key={i}>
-        {parts.map((p, k) => /^https?:\/\//.test(p)
+        {parts.map((p, k) => /^https:\/\/wa\.me\//.test(p)
+          ? <a key={k} href={p.replace(/[.,;:!?]+$/, "")} target="_blank" rel="noopener noreferrer" className="th-wa-human">{t("wa_human")}</a>
+          : /^https?:\/\//.test(p)
           ? <a key={k} href={p.replace(/[.,;:!?]+$/, "")} target="_blank" rel="noopener" className="th-link">{decodeSafe(p.replace(/[.,;:!?]+$/, "").replace(/^https?:\/\/(www\.)?bayluxhome\.com/, ""))}</a>
           : <span key={k}>{p}</span>)}
       </div>
@@ -116,6 +120,8 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [botUrl, setBotUrl] = useState("");
   const [phoneOk, setPhoneOk] = useState(""); // номер, подтверждённый в боте кнопкой «Поделиться номером»
   const [full, setFull] = useState(false); // телефон: разговор на весь экран
+  // Последний запрос клиента: подставляется в текст «Написать человеку в WhatsApp»
+  const lastAsk = (() => { for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m && m.role === "user" && typeof m.content === "string" && m.content.trim()) return m.content.trim().slice(0, 300); } return ""; })();
 
   const conv = useRef("");
   const loaded = useRef(false);
@@ -739,7 +745,6 @@ export default function TatiHome({ count = 0, lab = false }) {
                             <Link className="th-plain" href={L("/my")}>{t("th_d_other")}</Link>
                           </div>
                           {pub.state === "wait" && <p className="th-soft" role="status">{t("th_d_wait")} {botUrl && <a className="th-link" href={botUrl} target="_blank" rel="noopener noreferrer">{t("th_d_open")}</a>}</p>}
-                          <p className="th-soft">{t("th_d_wa")}</p>
                         </>
                       )}
                       <p className="th-soft th-small">{t("th_d_consent")}</p>
@@ -764,11 +769,10 @@ export default function TatiHome({ count = 0, lab = false }) {
               <button type="button" className="th-follow-btn th-follow-tg" onClick={() => send(null, t("th_follow_say"))} disabled={busy}>
                 {t("th_follow_tg")}
               </button>
-              <a className="th-follow-btn th-follow-wa" href={`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t("th_follow_wa_text"))}`} target="_blank" rel="noopener noreferrer">
-                {t("th_follow_wa")}
-              </a>
               {/* Приложение Baylux: кнопки нет, если сайт уже открыт как приложение */}
               <AppInstall className="th-follow-btn th-follow-app" />
+              {/* WhatsApp: не подписка, а живой разговор с менеджером (Дмитрий 29.11) */}
+              <a className="th-wa-human" href={`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t("wa_human_text") + (lastAsk ? " " + t("wa_human_ask") + lastAsk : ""))}`} target="_blank" rel="noopener noreferrer">{t("wa_human")}</a>
             </div>
           </div>
         )}
