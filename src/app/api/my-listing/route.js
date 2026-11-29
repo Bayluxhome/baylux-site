@@ -44,7 +44,9 @@ export async function POST(req) {
   if (!id) return Response.json({ ok: false });
 
   // проверяем, что объявление принадлежит вошедшему пользователю
-  const { data: row } = await supa.from("listings").select("id,tg_user_id,owner_email,photos").eq("id", id).single();
+  const { data: row } = await supa.from("listings").select("id,tg_user_id,owner_email,photos").eq("id", id).maybeSingle();
+  // 29.11: объявления уже нет (удалено прошлым нажатием, ответ не дошёл) — для удаления это успех, а не «Не удалось».
+  if (!row && action === "delete") return Response.json({ ok: true, gone: true });
   if (!owns(session, row)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
 
   if (action === "delete") {
@@ -52,7 +54,8 @@ export async function POST(req) {
       const names = (row.photos || []).map((u) => String(u).split("/listing-photos/")[1]).filter(Boolean);
       if (names.length) await supa.storage.from("listing-photos").remove(names);
     } catch (e) { /* ignore */ }
-    await supa.from("listings").delete().eq("id", id);
+    const { error: delErr } = await supa.from("listings").delete().eq("id", id);
+    if (delErr) { console.error("my-listing delete:", delErr.message); return Response.json({ ok: false, error: "db" }); }
   } else if (action === "unpublish") {
     await supa.from("listings").update({ status: "rejected" }).eq("id", id);
   } else if (action === "off") {
