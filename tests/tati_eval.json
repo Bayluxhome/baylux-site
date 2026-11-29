@@ -2,7 +2,7 @@
  "meta": {
   "task": "T-20261128-08 п. 8",
   "created": "2026-11-29",
-  "count": 110,
+  "count": 120,
   "request": "POST /api/chat, тело {conversationId, messages:[{role:'user',content:q}], home:true}; заголовок x-hanna-test (тестовый режим: без лимитов, заявки не создаются, в журнале вкладка «Тест»)",
   "expect_fields": {
    "tools": "все эти инструменты должны быть вызваны",
@@ -2102,7 +2102,9 @@
      "search_listings"
     ],
     "args": {
-     "condition": "black_frame"
+     "condition": "black_frame",
+     "deal": "sale",
+     "price_per_m2_max": 1000
     },
     "manual": "в основном списке только запрошенное состояние; другое состояние только отдельной строкой «Ближайшее: …»"
    }
