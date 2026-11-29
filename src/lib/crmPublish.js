@@ -140,6 +140,7 @@ export function imgUrlOk(u) {
   if (x.protocol !== "https:" || x.username || x.port) return false;
   const h = x.hostname.toLowerCase();
   if (h === "static-api-statements.tnet.ge" || h === "static.my.ge") return /\.(jpe?g|png|webp)$/i.test(x.pathname);
+  if (h === "static.tnet.ge") return /^\/myhome\/photos\/[\w/]+\.(jpe?g|png|webp)$/i.test(x.pathname); // старые объявления myhome (T-16, 29.11)
   if (h === "storage.googleapis.com") return /^\/bd-ge-01\/realty\/\d+x\d+\/\d+\.(jpe?g|png|webp)$/i.test(x.pathname);
   return false;
 }
