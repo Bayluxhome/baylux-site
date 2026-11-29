@@ -17,7 +17,7 @@ export const COMPLEXES = [
   { key: "dar_tower", name: "Dar Tower", ru: "Дар Тауэр", lat: 41.63927, lng: 41.61705, osm: "r20593311", addr: "пр. Жиули Шартава, 8", levels: "30", syn: ["dar tower", "дар тауэр"] },
   { key: "new_wave", name: "New Wave", ru: "Нью Вейв", lat: 41.63889, lng: 41.61769, osm: "n10159460515", addr: "пр. Жиули Шартава", levels: "4-18", note: "в OSM отмечен как гостиница", syn: ["new wave", "нью вейв", "нью вэйв", "новая волна"] },
   { key: "bagrationi_residence", name: "Bagrationi Residence", ru: "Багратиони Резиденс", lat: 41.63335, lng: 41.62239, osm: "w1117819420", addr: "ул. Петре Багратиони, 131а", levels: "32", year: 2021, syn: ["bagrationi residence", "багратиони резиденс"] },
-  { key: "yalcin_star", name: "Yalcin Star Residence", ru: "Ялчин Стар Резиденс", lat: 41.63626, lng: 41.61325, osm: "w423943891", addr: "ул. Нико Пиросмани, 16а", levels: "36", syn: ["yalcin", "yalçin", "ялчин"] },
+  { key: "yalcin_star", name: "Yalcin Star Residence", ru: "Ялчин Стар Резиденс", lat: 41.63626, lng: 41.61325, osm: "w423943891", addr: "ул. Нико Пиросмани, 16а", levels: "36", syn: ["yalcin", "yalçin", "yalçın", "ялчин", "ялчын", "იალჩინ"] },
   { key: "real_palace", name: "Real Palace", ru: "Реал Палас", lat: 41.63484, lng: 41.61167, osm: "n4984276423", addr: "ул. Нико Пиросмани, 18", note: "в OSM отмечен как гостиница", syn: ["real palace", "реал палас"] },
   { key: "alliance_palace", name: "Alliance Palace", ru: "Альянс Палас", lat: 41.64177, lng: 41.61608, osm: "w531115626", addr: "ул. Шерифа Химшиашвили, 5", levels: "42", syn: ["alliance palace", "альянс палас", "алянс палас"] },
   { key: "alliance_privilege", name: "Alliance Privilege", ru: "Альянс Привилегия", lat: 41.64867, lng: 41.62372, osm: "w824796280", addr: "ул. Шота Руставели, 42", year: 2019, dev: "Alliance Group", syn: ["alliance privilege", "альянс привил", "алянс привил"] },
@@ -39,6 +39,8 @@ export const COMPLEXES = [
   { key: "tropical_garden", name: "Tropical Garden", ru: "Тропикал Гарден", lat: 41.71487, lng: 41.72420, osm: "w1271441529", addr: "ул. Мезгваурта, Зелёный мыс (блоки A и B)", levels: "14 и 23", dev: "Miracle LTD", syn: ["tropical garden", "тропикал гарден"] },
   { key: "dreamland_oasis", name: "Dreamland Oasis", ru: "Дримленд Оазис", lat: 41.72035, lng: 41.72842, osm: "n7425129185", addr: "Чакви, ул. Тбилиси, 16", city: "Чакви", syn: ["dreamland", "дримленд", "дримлэнд"] },
   { key: "mgzavrebi_gonio", name: "Mgzavrebi Gonio", ru: "Мгзавреби Гонио", lat: 41.56415, lng: 41.56675, osm: "n5016187008", addr: "Гонио", city: "Гонио", levels: "7", note: "в OSM отмечен как гостиница", syn: ["mgzavrebi gonio", "gonio mgzavrebi", "мгзавреби гонио", "гонио мгзавреби"] },
+  // Добавлен по прогону full1129b (№2073): Nominatim 29.11.2026. Ялчин уже был (yalcin_star), ему добавлены написания.
+  { key: "gumbati_on_alley", name: "Gumbati on Alley", ru: "Гумбати он Элли", lat: 41.63265, lng: 41.62365, osm: "w1311875598", addr: "ул. Петра Багратиони, 128 (блоки A, B, C)", levels: "23", dev: "Gumbati Group", note: "Gumbati Group строит и другие дома; «Гумбати» без уточнения = этот ЖК, точное здание уточнить", syn: ["gumbati on alley", "gumbati", "гумбати", "გუმბათ"] },
 ];
 
 const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[’`ʼ]/g, "'").replace(/[«»"„“”]/g, " ").replace(/\s+/g, " ").trim();

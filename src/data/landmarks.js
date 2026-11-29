@@ -144,6 +144,11 @@ export const LANDMARKS = [
     ru: "центр Кобулети", en: "Kobuleti centre", ka: "ქობულეთის ცენტრი",
     ru_to: "до центра Кобулети", en_to: "to Kobuleti centre", ka_to: "ქობულეთის ცენტრამდე",
     syn: ["кобулети", "kobuleti", "ქობულეთ"] },
+  // Мечеть (T-20261129-04, прогон full1129b №3044): Nominatim 29.11.2026. Главная мечеть города Орта Джаме; «возле мечети» без названия = она.
+  { key: "orta_jame", lat: 41.64869, lng: 41.64377, r: 800, osm: "w322848695 Батумская центральная мечеть Орта Джаме (amenity=place_of_worship), ул. Чабуа Амиреджиби, 6",
+    ru: "мечеть Орта Джаме", en: "Orta Jame Mosque", ka: "ორთა ჯამე",
+    ru_to: "до мечети", en_to: "to the mosque", ka_to: "მეჩეთამდე",
+    syn: ["мечет", "орта джаме", "ортаджаме", "джаме", "mosque", "orta jame", "ortajame", "camii", "მეჩეთ", "ორთა ჯამე"] },
 ];
 
 const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[’`ʼ]/g, "'").replace(/[«»"„“”]/g, " ").replace(/\s+/g, " ").trim();
