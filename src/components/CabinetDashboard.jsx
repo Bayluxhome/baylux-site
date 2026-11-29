@@ -219,15 +219,27 @@ const LO_BTN = { borderRadius: 9, padding: "9px 14px", fontSize: 13, fontWeight:
 const LO_OFF = { ...LO_BTN, border: "1px solid var(--gold, #C9A24B)", color: "var(--navy, #01274B)" };
 const LO_DEL = { ...LO_BTN, border: "1px solid #e3b9b9", color: "#9a2b2b" };
 const LO_BACK = { position: "fixed", inset: 0, zIndex: 1000, background: "rgba(1,39,75,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px 16px calc(16px + env(safe-area-inset-bottom))" };
-const LO_BOX = { background: "#fff", borderRadius: 14, padding: 20, width: "100%", maxWidth: 400, boxShadow: "0 12px 40px rgba(0,0,0,.25)" };
+const LO_BOX = { background: "#fff", borderRadius: 14, padding: 20, width: "100%", maxWidth: 400, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 12px 40px rgba(0,0,0,.25)" };
+const LO_LBL = { fontSize: 13, fontWeight: 600, color: "var(--navy, #01274B)", marginBottom: 6 };
+const LO_ROW = { display: "flex", gap: 6, flexWrap: "wrap" };
+const loChip = (on) => ({ ...LO_BTN, padding: "8px 12px", border: "1px solid " + (on ? "var(--navy, #01274B)" : "var(--line, #E6E1D6)"), background: on ? "var(--navy, #01274B)" : "#fff", color: on ? "#fff" : "var(--navy, #01274B)" });
+// «Завтра» по времени Грузии (UTC+4): самая ранняя дата «сдана до».
+const loMinDay = () => new Date(Date.now() + 28 * 3600e3).toISOString().slice(0, 10);
+const loDmy = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}.${m[2]}.${m[1]}` : ""; };
 
-export function ListingOwnerActions({ id, title, status, page = false, onOff, onGone }) {
+export function ListingOwnerActions({ id, title, status, deal, page = false, onOff, onGone }) {
   const { t } = useLang();
   const [dlg, setDlg] = useState(null); // "off" | "del"
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [isOff, setIsOff] = useState(status === "rejected");
   const [gone, setGone] = useState(false);
+  // «Сдана / продана»: что случилось и, для аренды, до какой даты (как спрашивает бот).
+  const kind0 = deal === "sale" ? "sold" : deal ? "rented" : null;
+  const [kind, setKind] = useState(kind0);   // "rented" | "sold"
+  const [term, setTerm] = useState(null);    // 1 | 3 | 6 | 12 месяцев, "date" — своя дата, 0 — не знаю
+  const [until, setUntil] = useState("");
+  const [freeFrom, setFreeFrom] = useState("");
 
   useEffect(() => {
     if (!dlg) return;
@@ -236,19 +248,27 @@ export function ListingOwnerActions({ id, title, status, page = false, onOff, on
     return () => window.removeEventListener("keydown", onKey);
   }, [dlg, busy]);
 
-  const open = (what) => { setErr(""); setDlg(what); };
+  const open = (what) => { setErr(""); setKind(kind0); setTerm(null); setUntil(""); setDlg(what); };
+  const ready = dlg === "del" || kind === "sold" || (kind === "rented" && term !== null && (term !== "date" || (until && until >= loMinDay())));
 
   async function run() {
-    const action = dlg === "del" ? "delete" : "unpublish";
+    if (!ready) return;
+    const action = dlg === "del" ? "delete" : "off";
+    const payload = { id, action };
+    if (action === "off") {
+      payload.kind = kind;
+      if (kind === "rented" && typeof term === "number" && term > 0) payload.months = term;
+      if (kind === "rented" && term === "date") payload.until = until;
+    }
     setBusy(true); setErr("");
     try {
-      const r = await fetch("/api/my-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) });
+      const r = await fetch("/api/my-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json();
       if (j.ok) {
         setDlg(null);
         if (action === "delete") { setGone(true); if (onGone) onGone(id); if (page) window.location.href = "/my/objects"; }
-        else { setIsOff(true); if (onOff) onOff(id); }
-      } else setErr(t("cab_err"));
+        else { setIsOff(true); setFreeFrom(j.available_from || ""); if (onOff) onOff(id); }
+      } else setErr(j.error === "date" ? t("lo_date_bad") : t("cab_err"));
     } catch { setErr(t("my_neterr")); }
     setBusy(false);
   }
@@ -257,7 +277,7 @@ export function ListingOwnerActions({ id, title, status, page = false, onOff, on
   return (
     <>
       {isOff
-        ? (page ? <span style={{ fontSize: 13, color: "var(--ink-soft, #5b6470)", alignSelf: "center" }}>✓ {t("lo_off_done")}</span> : null)
+        ? (page ? <span style={{ fontSize: 13, color: "var(--ink-soft, #5b6470)", alignSelf: "center" }}>✓ {t("lo_off_done")}{freeFrom ? ` · ${t("lo_free_from")} ${loDmy(freeFrom)}` : ""}</span> : null)
         : <button type="button" style={LO_OFF} onClick={() => open("off")}>{t("lo_off_btn")}</button>}
       <button type="button" style={LO_DEL} onClick={() => open("del")}>{t("lo_del_btn")}</button>
       {dlg && (
@@ -266,11 +286,38 @@ export function ListingOwnerActions({ id, title, status, page = false, onOff, on
             <h3 style={{ color: "var(--navy, #01274B)", margin: "0 0 8px", fontSize: 18 }}>{t(dlg === "del" ? "lo_del_h" : "lo_off_h")}</h3>
             {title ? <div style={{ fontWeight: 600, marginBottom: 6 }}>{title}</div> : null}
             <p style={{ color: "var(--ink-soft, #5b6470)", fontSize: 14, lineHeight: 1.5, margin: "0 0 14px" }}>{t(dlg === "del" ? "lo_del_p" : "lo_off_p")}</p>
+            {dlg === "off" && (
+              <div style={{ marginBottom: 14 }}>
+                <div style={LO_LBL}>{t("lo_kind_q")}</div>
+                <div style={LO_ROW}>
+                  {["rented", "sold"].map((k) => (
+                    <button key={k} type="button" aria-pressed={kind === k} style={loChip(kind === k)} disabled={busy} onClick={() => setKind(k)}>{t("lo_" + k)}</button>
+                  ))}
+                </div>
+                {kind === "rented" && (
+                  <>
+                    <div style={{ ...LO_LBL, marginTop: 12 }}>{t("lo_until_q")}</div>
+                    <div style={LO_ROW}>
+                      {[1, 3, 6, 12].map((n) => (
+                        <button key={n} type="button" aria-pressed={term === n} style={loChip(term === n)} disabled={busy} onClick={() => setTerm(n)}>{t("lo_m" + n)}</button>
+                      ))}
+                      <button type="button" aria-pressed={term === "date"} style={loChip(term === "date")} disabled={busy} onClick={() => setTerm("date")}>{t("lo_own_date")}</button>
+                      <button type="button" aria-pressed={term === 0} style={loChip(term === 0)} disabled={busy} onClick={() => setTerm(0)}>{t("lo_dunno")}</button>
+                    </div>
+                    {term === "date" && (
+                      <input type="date" aria-label={t("lo_until_q")} min={loMinDay()} value={until} disabled={busy} onChange={(e) => setUntil(e.target.value)}
+                        style={{ marginTop: 8, width: "100%", boxSizing: "border-box", fontSize: 16, fontFamily: "inherit", padding: "9px 10px", border: "1px solid var(--line, #E6E1D6)", borderRadius: 9 }} />
+                    )}
+                    {term !== null && term !== 0 && <p style={{ color: "var(--ink-soft, #5b6470)", fontSize: 13, lineHeight: 1.45, margin: "8px 0 0" }}>{t("lo_until_hint")}</p>}
+                  </>
+                )}
+              </div>
+            )}
             {err ? <div style={{ color: "#9a2b2b", fontSize: 13, marginBottom: 10 }}>{err}</div> : null}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
               <button type="button" style={{ ...LO_BTN, border: "1px solid var(--line, #E6E1D6)", color: "var(--navy, #01274B)" }} disabled={busy} onClick={() => setDlg(null)}>{t("lo_cancel")}</button>
-              <button type="button" disabled={busy} onClick={run}
-                style={{ ...LO_BTN, border: 0, color: "#fff", background: dlg === "del" ? "#9a2b2b" : "var(--navy, #01274B)", opacity: busy ? 0.6 : 1 }}>
+              <button type="button" disabled={busy || !ready} onClick={run}
+                style={{ ...LO_BTN, border: 0, color: "#fff", background: dlg === "del" ? "#9a2b2b" : "var(--navy, #01274B)", opacity: busy || !ready ? 0.5 : 1 }}>
                 {busy ? "…" : t(dlg === "del" ? "lo_del_do" : "lo_off_do")}
               </button>
             </div>

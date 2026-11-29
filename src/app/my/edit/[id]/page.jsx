@@ -76,7 +76,7 @@ export default async function EditListingPage({ params }) {
         <div style={{ marginTop: 28, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
           <div style={{ color: "var(--navy)", fontWeight: 600, marginBottom: 10 }}>{tr(getLang(), "lo_edit_h")}</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <ListingOwnerActions page id={r.id} title={r.building_name || ""} status={r.status} />
+            <ListingOwnerActions page id={r.id} title={r.building_name || ""} status={r.status} deal={r.deal || "sale"} />
           </div>
         </div>
       )}
