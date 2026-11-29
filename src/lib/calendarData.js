@@ -1,5 +1,5 @@
 // Календарь Baylux (T-20261128-05): загрузка слоёв с сервера. Используют API админки и iCal-подписка.
-// Слои: own (calendar_events), showings (crm_showings), freeing (crm_objects.svobodna_s),
+// Слои: own (calendar_events), showings (crm_showings), freeing (crm_objects.svobodna_s + listings.available_from),
 // leads (leads.due_at), google (BAYLUX_ICAL_URL). Состояния: ok | sql (нет таблицы/колонки) | error | off.
 import { supa } from "@/lib/supabase";
 import { parseIcal, eventsForDays } from "@/lib/ical";
@@ -43,12 +43,35 @@ export async function loadShowings(fromWall, toWall) {
   } catch { return { state: "error", rows: [] }; }
 }
 
+// Слой «Освобождение квартир»: объекты CRM (crm_objects.svobodna_s) и объявления собственников, которые ответили
+// «сдана до даты» боту или в кабинете (listings.available_from при actual_answer = rented; решение Дмитрия 29.11, T-20261129-09 п. 3).
+// У строк объявлений id с приставкой «l-» и listing: true (в календаре своя подпись и ссылка на «Объявления»).
+// Объявления читаются отдельно: ошибка или отсутствие колонок (sql/043) слой CRM не ломает.
+export async function loadFreeingListings(fromDay, toDay) {
+  if (!supa) return [];
+  try {
+    const q = (cols) => supa.from("listings").select(cols).eq("actual_answer", "rented").gte("available_from", fromDay).lt("available_from", toDay).order("available_from").limit(2000);
+    let r = await q("id, building_name, owner_name, price, is_test, available_from");
+    if (r.error) r = await q("id, building_name, available_from");
+    if (r.error) return [];
+    return (r.data || []).map((l) => {
+      const addr = String(l.building_name || "").replace(/^\[ТЕСТ\]\s*/, "").trim();
+      const price = l.price ? String(l.price).trim() : "";
+      return { id: "l-" + l.id, listing: true, date: String(l.available_from).slice(0, 10), location: addr, title: (l.is_test ? "[ТЕСТ] " : "") + ([addr, price, String(l.owner_name || "").trim()].filter(Boolean).join(" · ") || "—") };
+    });
+  } catch { return []; }
+}
+
 export async function loadFreeing(fromDay, toDay) {
   if (!supa) return { state: "error", rows: [] };
   try {
-    const { data, error } = await supa.from("crm_objects").select("id, address, rooms, price, currency, status, svobodna_s").gte("svobodna_s", fromDay).lt("svobodna_s", toDay).order("svobodna_s").limit(2000);
-    if (error) return { state: state(error), rows: [] };
-    return { state: "ok", rows: (data || []).map((o) => ({ id: o.id, date: o.svobodna_s, location: o.address || "", title: [o.address, o.rooms, o.price ? `${o.price} ${o.currency || ""}`.trim() : ""].filter(Boolean).join(" · ") || "—" })) };
+    const [crm, own] = await Promise.all([
+      supa.from("crm_objects").select("id, address, rooms, price, currency, status, svobodna_s").gte("svobodna_s", fromDay).lt("svobodna_s", toDay).order("svobodna_s").limit(2000),
+      loadFreeingListings(fromDay, toDay),
+    ]);
+    if (crm.error) return { state: state(crm.error), rows: own };
+    const rows = (crm.data || []).map((o) => ({ id: o.id, date: o.svobodna_s, location: o.address || "", title: [o.address, o.rooms, o.price ? `${o.price} ${o.currency || ""}`.trim() : ""].filter(Boolean).join(" · ") || "—" }));
+    return { state: "ok", rows: [...rows, ...own].sort((x, y) => String(x.date).localeCompare(String(y.date))) };
   } catch { return { state: "error", rows: [] }; }
 }
 

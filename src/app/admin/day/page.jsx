@@ -7,6 +7,7 @@ import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
 import { tbilisiDay, dayStartMs } from "@/lib/ical";
 import AdminCalendar from "@/components/AdminCalendar";
+import { loadFreeingListings } from "@/lib/calendarData";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Мой день — Админ", robots: { index: false, follow: false } };
@@ -33,12 +34,15 @@ export default async function AdminDayPage() {
 
   // Блок «Сегодня и завтра» — из общего календаря (/admin/calendar, T-20261128-05): свои события и задачи,
   // показы, освобождение квартир, заявки со сроком и Google bayluxhome в одном списке.
-  const [leads, showings, freeing, publish] = await Promise.all([
+  const [leads, showings, freeingCrm, publish, freeingOwn] = await Promise.all([
     canLeads && supa ? safe(async () => (await supa.from("leads").select("*").in("status", ["new", "in_work"]).order("created_at", { ascending: false }).limit(200)).data || [], []) : [],
     canCrm && supa ? safe(async () => (await supa.from("crm_showings").select("*").gte("show_at", from).lt("show_at", to).order("show_at")).data || [], []) : [],
     canCrm && supa ? safe(async () => (await supa.from("crm_objects").select("id, address, rooms, price, currency, status, svobodna_s").gte("svobodna_s", today).lte("svobodna_s", in14).order("svobodna_s")).data || [], []) : [],
     canCrm && supa ? safe(async () => (await supa.from("crm_objects").select("id, address, rooms, price, currency, vykladka, updated_at").in("vykladka", ["ready", "remove", "update"]).order("updated_at", { ascending: false }).limit(100)).data || [], []) : [],
+    // Объявления собственников «сдана до даты» (listings.available_from), как в слое календаря (T-20261129-09 п. 3).
+    canCrm ? safe(() => loadFreeingListings(today, tbilisiDay(15)), []) : [],
   ]);
+  const freeing = [...freeingCrm, ...freeingOwn.map((l) => ({ id: l.id, listing: true, address: l.title, svobodna_s: l.date }))].sort((a, b) => String(a.svobodna_s).localeCompare(String(b.svobodna_s)));
 
   // Подписи для показов: адрес объекта и имя клиента.
   const objIds = [...new Set(showings.map((s) => s.object_id).filter(Boolean))];
@@ -128,7 +132,7 @@ export default async function AdminDayPage() {
             <div key={o.id} style={row}>
               <span style={tm}>{dateShort(o.svobodna_s)}</span>
               <span style={{ minWidth: 0, flex: 1 }}><b>{objLine(o)}</b></span>
-              {o.status ? <span style={soft}>{t("crm_o_status_" + o.status)}</span> : null}
+              {o.listing ? <span style={soft}>{t("cal_free_owner_s")}</span> : o.status ? <span style={soft}>{t("crm_o_status_" + o.status)}</span> : null}
             </div>
           ))}
           <div style={sub}>{t("day_publish_h")} · {publish.length}</div>

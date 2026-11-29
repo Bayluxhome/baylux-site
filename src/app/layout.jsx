@@ -9,6 +9,7 @@ import MetaPixel from "@/components/MetaPixel";
 import VisitTracker from "@/components/VisitTracker";
 import ChatWidget from "@/components/ChatWidget";
 import AppShell from "@/components/AppShell";
+import AppBanner from "@/components/AppBanner";
 import CurrencyManager from "@/components/CurrencyManager";
 import { FilterProvider } from "@/components/FilterContext";
 import { LangProvider } from "@/components/LangContext";
@@ -93,6 +94,8 @@ export default async function RootLayout({ children }) {
         <LangProvider initial={initialLang}>
           <FilterProvider>
             <CurrencyManager rate={rate} />
+            {/* Полоска «Установить приложение» над шапкой: только телефон в браузере, не в установленном приложении (T-20261129-06 п. 8) */}
+            {!bare && <AppBanner />}
             {!bare && <Header cityCounts={cityCounts} />}
             <main>{children}</main>
             {!bare && <Footer />}

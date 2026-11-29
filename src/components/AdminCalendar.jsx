@@ -249,7 +249,7 @@ export default function AdminCalendar({ compact = false }) {
     const ev = inf.event;
     const when = ev.allDay ? ev.start.toLocaleDateString(loc, { timeZone: "UTC", weekday: "short", day: "numeric", month: "long" })
       : ev.start.toLocaleString(loc, { timeZone: "UTC", weekday: "short", day: "numeric", month: "long", ...T24 }) + (ev.end ? " – " + ev.end.toLocaleTimeString(loc, { timeZone: "UTC", ...T24 }) : "");
-    setInfo({ layer: p.layer, title: p.item.title, when, location: p.item.location, note: p.item.note, who: p.item.who, href: HREF[p.layer] });
+    setInfo({ layer: p.layer, title: p.item.title, when, location: p.item.location, note: p.item.listing ? t("cal_free_owner_n") : p.item.note, who: p.item.who, href: p.item.listing ? "/admin" : HREF[p.layer] });
   };
 
   const toggleLayer = (k) => setLayers((l) => { const n = { ...l, [k]: !l[k] }; try { localStorage.setItem("bxCalLayers", JSON.stringify(n)); } catch { /* не важно */ } return n; });
