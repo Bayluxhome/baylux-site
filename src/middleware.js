@@ -42,11 +42,22 @@ function demo(req) {
   return res;
 }
 
+// Путь для проверки витрины: снимаем %-кодирование (до 3 слоёв), обратные и повторные слэши, регистр.
+function normPath(p) {
+  let s = p;
+  for (let i = 0; i < 3; i++) {
+    try { const d = decodeURIComponent(s); if (d === s) break; s = d; } catch (e) { break; }
+  }
+  return s.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
+}
+
 export function middleware(req) {
   const url = req.nextUrl;
   const { pathname } = url;
 
-  if (pathname.startsWith("/demo")) return demo(req);
+  if (normPath(pathname).startsWith("/demo")) return demo(req);
+  // API, файлы Next и статика (адрес с точкой) раньше в middleware не попадали — поведение для них прежнее.
+  if (/^\/(api|_next)/.test(pathname) || pathname.includes(".")) return NextResponse.next();
 
   const m = LANG_RE.exec(pathname);
   const colToken = url.searchParams.get("c") || "";
@@ -91,4 +102,8 @@ export function middleware(req) {
 }
 
 // Всё, кроме API, служебных файлов Next и статики (файлы с расширением: картинки, robots.txt, sitemap.xml…).
-export const config = { matcher: ["/((?!api|_next|.*\\..*).*)"] };
+// Плюс три правила только ради закрытой витрины /demo (аудит T-20261129-15): основное правило пропускает
+// адреса с точкой, поэтому файлы /demo/*.html открывались без ключа. «.html» и «%» ловят и закодированные
+// варианты адреса (/demo%2Findex.html, /%64emo/…). Всё прочее, что попало сюда по этим правилам, middleware
+// сразу отпускает (см. начало функции middleware).
+export const config = { matcher: ["/demo/:path*", "/(.*\\.[hH][tT][mM][lL]?)", "/(.*%.*)", "/((?!api|_next|.*\\..*).*)"] };
