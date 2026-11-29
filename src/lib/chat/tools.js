@@ -14,6 +14,7 @@ import { getUsdGel } from "@/lib/rate";
 import { SITE_URL } from "@/config";
 import { searchUnits, normCity } from "./search";
 import { findLandmark } from "@/data/landmarks";
+import { findComplex } from "@/data/complexesKb";
 import { districtByKey } from "@/data/districts";
 import { geocodeInCity } from "@/lib/geocode";
 import { createSubscription } from "./subscribe";
@@ -168,7 +169,7 @@ export async function runSearch(input, ctx) {
   if (input.verified_only !== true && input.verified_only !== "true" && VERIFIED_WORDS.test(String(ctx.userText || ""))) { input = { ...input, verified_only: true }; ctx.flags?.push("verified:from_text"); }
   let nearPoint = null;
   const nearText = String(input.near || "").trim().slice(0, 120);
-  if (nearText && !findLandmark(nearText)) {
+  if (nearText && !findLandmark(nearText) && !findComplex(nearText)) {
     nearPoint = await geocodeNear(nearText, input.city);
     if (!nearPoint) ctx.flags?.push("near:unresolved");
   }

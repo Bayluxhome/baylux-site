@@ -165,3 +165,38 @@ export function summarize(items, results, label) {
   return { passed, total: rows.length, speed, md, rows: rows.map((x) => ({ ...x.r, lang: x.it.lang, type: x.it.type, q: x.it.q, pass: x.s.pass, fails: x.s.fails, calls_cut: x.s.cut || undefined })) };
 }
 
+
+// ---------- банк проверок tests/bank/*.json (T-20261129-04) ----------
+// Дополнительные поля ожидания: tools_any = вызван хотя бы один из инструментов; any_of = [ожидание, …]: подходит любой
+// вариант (общие поля ожидания действуют для каждого варианта). Сценарий: item.turns = [{ q, expect? }, …], ответы приходят
+// списком по репликам; сценарий прошёл, если прошли все реплики (общие проверки ответа действуют и на реплики без expect).
+function scoreAlt(item, e, r) {
+  const s = scoreOne({ ...item, expect: e }, r);
+  const fails = [...s.fails];
+  if (Array.isArray(e.tools_any) && e.tools_any.length) {
+    const names = new Set([...(r.tools || []), ...(r.calls || []).map((c) => parseCall(c).name)]);
+    if (!e.tools_any.some((t) => names.has(t))) fails.push(`не вызван ни один из: ${e.tools_any.join(", ")}`);
+  }
+  return { pass: !fails.length, fails };
+}
+export function scoreTurn(item, expect, r) {
+  const e = expect || {};
+  if (Array.isArray(e.any_of) && e.any_of.length) {
+    const { any_of, ...base } = e;
+    const alts = any_of.map((a) => scoreAlt(item, { ...base, ...a }, r));
+    const ok = alts.find((a) => a.pass);
+    if (ok) return ok;
+    const best = alts.slice().sort((a, b) => a.fails.length - b.fails.length)[0];
+    return { pass: false, fails: best.fails };
+  }
+  return scoreAlt(item, e, r);
+}
+export const turnsOf = (item) => (Array.isArray(item.turns) && item.turns.length ? item.turns : [{ q: item.q, expect: item.expect }]);
+export function scoreItem(item, rs) {
+  const turns = turnsOf(item), fails = [];
+  turns.forEach((t, i) => {
+    const r = (rs || [])[i] || { reply: "", error: "нет результата" };
+    for (const f of scoreTurn(item, t.expect, r).fails) fails.push(turns.length > 1 ? `реплика ${i + 1}: ${f}` : f);
+  });
+  return { pass: !fails.length, fails };
+}

@@ -164,6 +164,7 @@ export async function POST(req) {
   const t0 = Date.now();
   const deadline = t0 + DEADLINE_MS;
   const usedTools = [], calls = [];
+  const usage = { in: 0, out: 0, cr: 0, cw: 0 }; // токены этого ответа (все раунды), отдаются только в тестовом режиме: счёт прогона банка проверок
   let lastFound = null, ctxRef = null;
   const knownSlugs = new Set(); // адреса объектов из всех поисков этого ответа: по ним чиним ссылки в тексте
   const withFlags = (list) => [...list, ...(ctxRef?.flags || [])];
@@ -206,6 +207,7 @@ export async function POST(req) {
       const noTools = round === LIMITS.TOOL_ROUNDS || (round > 0 && deadline - Date.now() < 15000);
       const res = await callClaude(key, { messages, tools, maxTokens, noTools, deadline, extra });
       stop = res.stop_reason || "";
+      { const u = res.usage || {}; usage.in += u.input_tokens || 0; usage.out += u.output_tokens || 0; usage.cr += u.cache_read_input_tokens || 0; usage.cw += u.cache_creation_input_tokens || 0; }
       const blocks = Array.isArray(res.content) ? res.content : [];
       const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
       const uses = blocks.filter((b) => b.type === "tool_use");
@@ -231,7 +233,7 @@ export async function POST(req) {
     return Response.json({
       ok: true, reply, conversationId, lead: ctx.leadCreated || undefined, subscribe: ctx.subscribeUrl || undefined,
       ...(home ? homeExtras(lastFound, ctx) : {}),
-      ...(test ? { test: true, debug: { ms, tools: usedTools, calls, flags: ctx.flags, stop, lang, testLead: ctx.testLead || null, fallback: !!fb } } : {}),
+      ...(test ? { test: true, debug: { ms, tools: usedTools, calls, flags: ctx.flags, stop, lang, testLead: ctx.testLead || null, fallback: !!fb, usage } } : {}),
     });
   } catch (e) {
     console.error("chat:", e?.message);
@@ -239,6 +241,6 @@ export async function POST(req) {
     // Поиск уже был — отдаём найденное без модели, а не «Не получилось ответить».
     const fb = localizeScript(fixMixedScript(noDash(fallbackReply(lastFound, lang))), lang);
     await logTurn({ conversationId, ip, lang, userText, reply: fb, tools: withFlags(calls.length ? calls : usedTools), error: (fb ? "fallback: " : "") + (e?.message || "error"), test, ms });
-    return Response.json({ ok: true, reply: fb || ERR[lang], conversationId, ...(fb ? { fallback: true } : { error: "failed" }), ...(ctxRef?.cardImg ? homeExtras(lastFound, ctxRef) : {}), ...(test ? { test: true, debug: { ms, calls, error: String(e?.message || "").slice(0, 300) } } : {}) });
+    return Response.json({ ok: true, reply: fb || ERR[lang], conversationId, ...(fb ? { fallback: true } : { error: "failed" }), ...(ctxRef?.cardImg ? homeExtras(lastFound, ctxRef) : {}), ...(test ? { test: true, debug: { ms, calls, usage, error: String(e?.message || "").slice(0, 300) } } : {}) });
   }
 }

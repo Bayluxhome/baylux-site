@@ -9,6 +9,7 @@
 import { formatAddress } from "../address.js";
 import { findLandmark, distanceM } from "../../data/landmarks.js";
 import { findDistrict, inPolygon, distToPolygonM } from "../../data/districts.js";
+import { findComplex } from "../../data/complexesKb.js";
 import { parseArea } from "../geo/area.js";
 import { verifiedDays, VERIFY_DAYS } from "../verified.js";
 import { COND_NEAREST, condName, normCondition } from "../condition.js";
@@ -533,14 +534,16 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   // Страховка: модель прислала ориентир в district («стадион») → тоже ищем по расстоянию, а не по тексту адреса.
   const nearText = String(a.near || "").trim().slice(0, 120);
   let nearPt = null, nearUnresolved = "", altPt = null;
-  const lmNear = nearText ? findLandmark(nearText) : null;
+  // Ориентир из справочника; нет такого: жилой комплекс из справочника ЖК (data/complexesKb.js, T-20261129-04).
+  const lmNear = nearText ? (findLandmark(nearText) || findComplex(nearText)) : null;
   if (lmNear) nearPt = { lat: lmNear.lat, lng: lmNear.lng, lm: lmNear };
   else if (nearText && nearPoint && typeof nearPoint.lat === "number" && typeof nearPoint.lng === "number") nearPt = { lat: nearPoint.lat, lng: nearPoint.lng, label: nearPoint.label || nearText };
   else if (nearText) { nearUnresolved = nearText; if (!district) district = nearText.toLowerCase(); }
   if (district) {
-    const lmD = findLandmark(district);
+    const lmD = findLandmark(district) || findComplex(district);
     if (lmD && nearPt) district = "";
-    else if (lmD && !lmD.town && lmD.key !== "new_boulevard") { nearPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD }; district = ""; }
+    // ЖК в district («в Black Sea Towers»): сначала объявления, где ЖК назван в тексте; пусто, тогда ближайшие к дому по расстоянию.
+    else if (lmD && !lmD.town && !lmD.cx && lmD.key !== "new_boulevard") { nearPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD }; district = ""; }
     // «Новый бульвар» сначала ищем по улицам района (как раньше); если по тексту пусто, тогда по расстоянию.
     else if (lmD && !lmD.town) altPt = { lat: lmD.lat, lng: lmD.lng, lm: lmD };
   }
@@ -552,8 +555,11 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     const fz = findDistrict(district);
     if (fz) {
       zone = fz.zone;
+      district = district.replace(/ё/g, "е"); // названия районов сравниваются без «ё»: иначе «зелёный мыс», «посёлок тамар» оставались в тексте района
       district = district.replace(fz.match, " ").split(/[\s,;\/|]+/).filter((w) => w && !DISTRICT_STOP.has(w) && !(CITY_ALIASES[w] || CITY_ALIASES[foldKey(w)])).join(" ");
-      if (!cities.includes("Батуми")) { cities.length = 0; cities.push("Батуми"); }
+      // Район задаёт и город: обычно «Батуми»; у областей на краю города свой список (zone.cities, T-20261129-04).
+      const zc = Array.isArray(zone.cities) && zone.cities.length ? zone.cities : ["Батуми"];
+      if (zone.cities || !cities.includes("Батуми")) { cities.length = 0; zc.forEach((c) => cities.push(c)); }
     }
   }
   const zCache = new Map();

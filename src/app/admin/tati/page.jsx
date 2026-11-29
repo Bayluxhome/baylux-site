@@ -6,6 +6,7 @@ import { supa } from "@/lib/supabase";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
 import TatiRate from "@/components/TatiRate";
+import TatiChecks from "@/components/TatiChecks";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Журнал Tati — Админ", robots: { index: false, follow: false } };
@@ -17,13 +18,17 @@ const MAX_ROWS = 3000;
 const TZ = "Asia/Tbilisi";
 const LOCALE = { ru: "ru-RU", en: "en-GB", ka: "ka-GE" };
 
-async function loadLogs(sinceIso) {
+// noBank: без строк прогона банка проверок (bk-… = его диалоги, bank-… = итоги кусков): их ~600 за ночь,
+// и без этого условия они вытесняли бы диалоги посетителей из предела MAX_ROWS (T-20261129-04).
+async function loadLogs(sinceIso, noBank) {
   if (!supa) return [];
   const PAGE = 1000;
   const run = async (cols) => {
     const all = [];
     for (let p = 0; p * PAGE < MAX_ROWS; p++) {
-      const { data, error } = await supa.from("chat_logs").select(cols).gte("created_at", sinceIso)
+      let q = supa.from("chat_logs").select(cols).gte("created_at", sinceIso);
+      q = noBank ? q.not("conversation_id", "like", "bk-%").not("conversation_id", "like", "bank-%") : q.not("conversation_id", "like", "bank-%");
+      const { data, error } = await q
         .order("created_at", { ascending: false }).range(p * PAGE, p * PAGE + PAGE - 1);
       if (error) return null;
       all.push(...(data || []));
@@ -37,7 +42,7 @@ async function loadLogs(sinceIso) {
   return { rows: (await run("id, conversation_id, lang, user_text, reply, tools, error, created_at, test, ms"))
     || (await run("id, conversation_id, lang, user_text, reply, tools, error, created_at")) || [], sqlReady: false };
 }
-const VIEWS = ["all", "bad", "good", "test"];
+const VIEWS = ["all", "bad", "good", "test", "checks"];
 
 const toolNames = (tools) => (Array.isArray(tools) ? tools : []).map((x) => (typeof x === "string" ? x : (x && (x.name || x.tool)) || "")).filter(Boolean);
 
@@ -51,7 +56,7 @@ export default async function AdminTatiPage({ searchParams }) {
   const days = PERIODS.includes(parseInt(searchParams?.days, 10)) ? parseInt(searchParams.days, 10) : 7;
   // Вид: all = диалоги посетителей, bad = с плохими ответами (👎), good = с хорошими (👍), test = только тестовые.
   const view = VIEWS.includes(searchParams?.view) ? searchParams.view : (searchParams?.test === "1" ? "test" : "all");
-  const { rows, sqlReady } = await loadLogs(new Date(Date.now() - days * 864e5).toISOString());
+  const { rows, sqlReady } = view === "checks" ? { rows: [], sqlReady: true } : await loadLogs(new Date(Date.now() - days * 864e5).toISOString(), view !== "test");
 
   // Диалоги: по conversation_id, сообщения по времени; диалог относится к дню своего последнего сообщения.
   const conv = new Map();
@@ -82,7 +87,7 @@ export default async function AdminTatiPage({ searchParams }) {
 
   const tag = (text, bg, fg) => <span style={{ background: bg, color: fg, fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999 }}>{text}</span>;
   const q = (d, v) => `?days=${d}${v && v !== "all" ? "&view=" + v : ""}`;
-  const VIEW_LABEL = { all: "tj_f_all", bad: "tj_f_bad", good: "tj_f_good", test: "tj_f_test" };
+  const VIEW_LABEL = { all: "tj_f_all", bad: "tj_f_bad", good: "tj_f_good", test: "tj_f_test", checks: "tj_f_checks" };
 
   return (
     <div className="wrap" style={{ paddingBlock: "30px 50px" }}>
@@ -92,11 +97,11 @@ export default async function AdminTatiPage({ searchParams }) {
         {PERIODS.map((p) => <Link key={p} href={q(p, view)} className={p === days ? "btn btn-navy" : "btn btn-ghost"} style={{ padding: "7px 14px" }}>{p} {t("tj_days")}</Link>)}
         <span style={{ width: 1, height: 24, background: "var(--line)" }} />
         {VIEWS.map((v) => <Link key={v} href={q(days, v)} className={v === view ? "btn btn-navy" : "btn btn-ghost"} style={{ padding: "7px 14px" }}>{t(VIEW_LABEL[v])}</Link>)}
-        <span style={{ color: "var(--ink-soft)", fontSize: 13 }}>{list.length} {t("tj_dialogs")} · {msgTotal} {t("tj_msgs")}</span>
+        {view !== "checks" && <span style={{ color: "var(--ink-soft)", fontSize: 13 }}>{list.length} {t("tj_dialogs")} · {msgTotal} {t("tj_msgs")}</span>}
       </div>
 
       {!sqlReady && <p style={{ background: "#FDF4DE", color: "#96690c", borderRadius: 10, padding: "8px 12px", margin: "0 0 14px", fontSize: 14, maxWidth: 760 }}>{t("tj_sql")}</p>}
-      {byDay.length === 0 ? <p style={{ color: "var(--ink-soft)" }}>{t("tj_empty")}</p> : byDay.map((g) => (
+      {view === "checks" ? <TatiChecks lang={lang} /> : byDay.length === 0 ? <p style={{ color: "var(--ink-soft)" }}>{t("tj_empty")}</p> : byDay.map((g) => (
         <section key={g.day} style={{ marginBottom: 22 }}>
           <h3 style={{ color: "var(--navy)", margin: "0 0 8px" }}>{g.day} · {g.items.length}</h3>
           <div style={{ display: "grid", gap: 8 }}>
