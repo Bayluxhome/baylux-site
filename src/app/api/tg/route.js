@@ -40,6 +40,40 @@ const COMPLEX_TYPES = /новострой/i;
 // ============ ЯЗЫКИ ДИАЛОГА БОТА ============
 const BOT_LANGS = ["ru", "en", "ka"];
 
+// Вход на сайт через бота (T-20261129-15, безопасность): вход подтверждается кнопкой в личном чате.
+const LOGIN_T = {
+  ru: {
+    ask: "🔐 Вход на сайт bayluxhome.com\n\nНажмите «Войти», только если вы сами только что начали вход на сайте. Если эту ссылку вам прислал кто-то другой, не нажимайте: посторонний человек получит доступ к вашему кабинету.",
+    btn: "✅ Войти на сайт", done: "✅ Готово! Вернитесь на сайт: вход выполнен.",
+    old: "Ссылка для входа устарела. Вернитесь на сайт и нажмите «Войти через Telegram» ещё раз.",
+  },
+  en: {
+    ask: "🔐 Log in to bayluxhome.com\n\nTap “Log in” only if you have just started logging in on the site yourself. If someone else sent you this link, do not tap it: a stranger would get access to your account.",
+    btn: "✅ Log in to the site", done: "✅ Done! Return to the site: you are logged in.",
+    old: "This login link has expired. Return to the site and tap “Log in with Telegram” again.",
+  },
+  ka: {
+    ask: "🔐 შესვლა საიტზე bayluxhome.com\n\nდააჭირეთ „შესვლას“ მხოლოდ მაშინ, თუ თქვენ თვითონ ახლახან დაიწყეთ შესვლა საიტზე. თუ ეს ბმული სხვამ გამოგიგზავნათ, არ დააჭიროთ: უცხო ადამიანი მიიღებს წვდომას თქვენს კაბინეტზე.",
+    btn: "✅ საიტზე შესვლა", done: "✅ მზადაა! დაბრუნდით საიტზე: შესვლა შესრულდა.",
+    old: "შესვლის ბმული მოძველდა. დაბრუნდით საიტზე და ხელახლა დააჭირეთ Telegram-ით შესვლას.",
+  },
+};
+// Язык для сообщений входа: язык из профиля бота, иначе язык приложения Telegram.
+async function loginLang(uid, from) {
+  let ul = null;
+  try { const { data: u } = await supa.from("users").select("lang").eq("tg_user_id", uid).maybeSingle(); ul = u?.lang || null; } catch { ul = null; }
+  if (BOT_LANGS.includes(ul)) return ul;
+  const lc = String(from?.language_code || "").slice(0, 2).toLowerCase();
+  return lc === "ka" ? "ka" : !lc || ["ru", "uk", "be", "kk"].includes(lc) ? "ru" : "en";
+}
+// Нажатие пришло из чата модерации (TELEGRAM_CHAT_ID)? Данные кнопки клиент Telegram может подставить любые
+// на любом сообщении бота с кнопками, поэтому кнопки модерации принимаем только из этого чата.
+function fromModChat(cb) {
+  const a = String(ADMIN || "").trim(), c = cb?.message?.chat;
+  if (!a || !c) return false;
+  return /^-?\d+$/.test(a) ? String(c.id) === a : !!c.username && "@" + String(c.username).toLowerCase() === a.toLowerCase();
+}
+
 // Каталоги выбора: индексы выровнены между языками, канон = русский (как на сайте)
 // Города — из единого справочника сайта (data.js + переводы dict.js), а не свой список:
 // иначе в боте нельзя выбрать город, который есть в каталоге.
@@ -542,10 +576,14 @@ async function onMessage(msg) {
   }
 
   if (text.startsWith("/start login_")) {
+    // Безопасность (T-20261129-15): аккаунт привязывается к токену входа только после нажатия кнопки.
+    // Раньше хватало открыть чужую ссылку t.me/…?start=login_<токен>, и её автор входил на сайт под этим человеком.
+    if (msg.chat?.type !== "private") return;
     const ltoken = text.slice("/start login_".length).trim();
-    if (ltoken) await supa.from("login_tokens").update({ tg_user_id: uid, name: msg.from.first_name || "", username: msg.from.username || "" }).eq("token", ltoken);
-    const ul = await getUserLang(uid);
-    return send(chat, ul === "ka" ? "✅ მზადაა! დაბრუნდით საიტზე — შესვლა შესრულდა." : ul === "en" ? "✅ Done! Return to the site — you're logged in." : "✅ Готово! Вернитесь на сайт — вход выполнен.", mainMenu(ul));
+    const ul = await loginLang(uid, msg.from);
+    const L = LOGIN_T[ul] || LOGIN_T.ru;
+    if (!/^[a-f0-9]{32}$/.test(ltoken)) return tg("sendMessage", { chat_id: chat, text: L.old });
+    return tg("sendMessage", { chat_id: chat, text: L.ask, reply_markup: { inline_keyboard: [[{ text: L.btn, callback_data: `lg:${ltoken}` }]] } });
   }
   if (text === "/start" || text === "/menu") { await clearDraft(uid); const ul = await getUserLang(uid); return showMenu(chat, ul, "menu_greet"); }
 
@@ -711,6 +749,30 @@ async function onCallback(cb) {
   if (await handleOwnerCallback(ownerDeps(), cb)) return;
   const [action, id] = (cb.data || "").split(":");
   if (!id) return;
+
+  // Подтверждение входа на сайт (T-20261129-15): кнопка «Войти» в личном чате. Токен одноразовый, живёт 10 минут.
+  if (action === "lg") {
+    const L = LOGIN_T[await loginLang(cb.from.id, cb.from)] || LOGIN_T.ru;
+    let done = false;
+    if (/^[a-f0-9]{32}$/.test(id) && cb.message?.chat?.type === "private") {
+      const { data: lt } = await supa.from("login_tokens").select("token, created_at, tg_user_id, email").eq("token", id).maybeSingle();
+      if (lt && !lt.email && !lt.tg_user_id && Date.now() - new Date(lt.created_at).getTime() < 600000) {
+        const { error } = await supa.from("login_tokens").update({ tg_user_id: cb.from.id, name: cb.from.first_name || "", username: cb.from.username || "" }).eq("token", id).is("tg_user_id", null);
+        done = !error;
+      }
+    }
+    await tg("answerCallbackQuery", { callback_query_id: cb.id, text: done ? L.done : L.old, show_alert: !done });
+    if (cb.message) await tg("editMessageText", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: done ? L.done : L.old });
+    return;
+  }
+
+  // Безопасность (T-20261129-15): ниже только модерация (ap, rj, un, bap, brj, eg, et, rap, rrj).
+  // Принимаем эти кнопки только из чата модерации: иначе любой человек мог опубликовать, снять или переписать
+  // чужое объявление и одобрить себя риелтором, подставив данные кнопки на своём сообщении от бота.
+  if (!fromModChat(cb)) {
+    await tg("answerCallbackQuery", { callback_query_id: cb.id });
+    return;
+  }
 
   // ---- Модерация ПАЧКИ (массовая загрузка): одна кнопка на все объекты batch_id ----
   if (action === "bap" || action === "brj") {

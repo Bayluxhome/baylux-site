@@ -105,6 +105,7 @@ export async function POST(req) {
 
     return Response.json({ ok: true, id: ins.id, notified: res.delivered > 0 });
   } catch (e) {
-    return Response.json({ ok: false, error: e.message }, { status: 500 });
+    console.error("lead:", e?.message);
+    return Response.json({ ok: false, error: "server" }, { status: 500 });
   }
 }

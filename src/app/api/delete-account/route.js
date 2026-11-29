@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { verifySession } from "@/lib/session";
+import { verifySession, isAdmin } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -13,6 +13,9 @@ export async function POST() {
   const session = verifySession(cookies().get("bx_session")?.value);
   if (!session) return Response.json({ ok: false, error: "auth" }, { status: 401 });
   if (!supa) return Response.json({ ok: false }, { status: 500 });
+  // T-20261129-15: сотрудникам и служебному аккаунту самоудаление закрыто. На служебном аккаунте числятся
+  // объявления команды и загрузчика: один запрос снял бы их все с публикации и стёр контакты, без отката.
+  if (isAdmin(session)) return Response.json({ ok: false, error: "staff" }, { status: 403 });
 
   const byId = session.id != null;
 

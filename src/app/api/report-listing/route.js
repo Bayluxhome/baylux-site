@@ -27,6 +27,14 @@ export async function POST(req) {
   const { data: row } = await supa.from("listings").select("id,status,building_name,price,deal,type,tg_post_id,tg_channel").eq("id", id).maybeSingle();
   if (!row) return Response.json({ ok: false }, { status: 404 });
 
+  // T-20261129-15: не больше 5 жалоб с одного адреса за сутки. Без лимита два адреса могли скрыть
+  // весь каталог (2 жалобы = объявление уходит с сайта и из канала).
+  try {
+    const since = new Date(Date.now() - 864e5).toISOString();
+    const { count } = await supa.from("listing_reports").select("id", { count: "exact", head: true }).eq("ip_hash", ip_hash).gte("created_at", since);
+    if ((count || 0) >= 5) return Response.json({ ok: false, error: "rate" }, { status: 429 });
+  } catch (e) { console.error("report limit:", e?.message); }
+
   const { error } = await supa.from("listing_reports").insert({ listing_id: id, reason, ip_hash });
   if (error) return Response.json({ ok: true, dup: true }); // уже жаловался с этого IP — молча ок
 

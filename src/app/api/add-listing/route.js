@@ -7,6 +7,7 @@ import { normCondition, detectCondition } from "@/lib/condition";
 import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModeration";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { pushStaff, pushMsg } from "@/lib/push";
+import { cleanPhotoList, isOurPhotoUrl } from "@/lib/photoStore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -119,7 +120,7 @@ export async function POST(req) {
     // не доверяется напрямую — она показывается модератору в боте, флаг ставит админ при одобрении.
     managed_by_baylux: canMng && deal !== "sale" ? !!b.managed : false, // 06.11: управление — только аренда/посуточно
     price: priceStr, currency, price_num: priceNum, per: perFor(deal),
-    about: (b.about || "").toString(), photos: Array.isArray(b.photos) ? b.photos.slice(0, 10) : [], photo_hashes: Array.isArray(b.photo_hashes) ? b.photo_hashes.slice(0, 10) : [], facade_photo: (b.facade || "").toString() || null,
+    about: (b.about || "").toString(), photos: cleanPhotoList(b.photos), photo_hashes: Array.isArray(b.photo_hashes) ? b.photo_hashes.filter((h) => typeof h === "string" && /^[A-Za-z0-9+/=_-]{8,128}$/.test(h)).slice(0, 10) : [], facade_photo: isOurPhotoUrl(b.facade) ? b.facade : null,
     tg_user_id: session.id ?? null, owner_email: session.email || null, tg_username: cleanTg(b.tg) || session.username || "", contact: phone, phone,
   };
   // Номер подтверждён в боте кнопкой «Поделиться номером» (sql/043): контакт совпал с site_users.phone_verified автора.
@@ -184,7 +185,7 @@ export async function POST(req) {
       ? `🆕 <b>Новое объявление (с сайта) — ✅ опубликовано автоматически</b>\nПодозрений нет. Если что-то не так — «Отклонить».`
       : `🆕 <b>Новое объявление (с сайта) — на модерацию</b>${verdict.reasons.length ? `\n⚠️ Причина: ${esc(reasonsText(verdict.reasons.filter((r) => r !== "managed_request")) || "заявка на управление")}` : ""}`;
     const sellerLine = row.seller_type === "owner" ? "\n🟢 <b>СОБСТВЕННИК</b>" : row.seller_type === "agent" ? "\n🔵 Агент / риелтор" : "";
-    const summary = `${head}${mgmtReq}${sellerLine}\n${DEAL_RU[deal]} · ${row.type}\n🏙 ${esc(city)}\n🏠 ${esc(row.building_name)}\n💰 ${row.price}\n📐 ${row.area} м² · 🛏 ${row.rooms} комн. · 🏢 ${esc(row.floor)}\n📷 ${row.photos.length} фото${geoLine}${authorLine}\n📞 ${phone}${phoneVerified ? " ✅ подтверждён" : ""}\n\n${esc(row.about)}`;
+    const summary = `${head}${mgmtReq}${sellerLine}\n${DEAL_RU[deal]} · ${row.type}\n🏙 ${esc(city)}\n🏠 ${esc(row.building_name)}\n💰 ${esc(row.price)}\n📐 ${row.area} м² · 🛏 ${row.rooms} комн. · 🏢 ${esc(row.floor)}\n📷 ${row.photos.length} фото${geoLine}${authorLine}\n📞 ${phone}${phoneVerified ? " ✅ подтверждён" : ""}\n\n${esc(row.about)}`;
     const kb = verdict.approve
       ? { inline_keyboard: [[{ text: "❌ Снять с публикации", callback_data: `rj:${ins.id}` }], [{ text: "📍 Исправить гео", callback_data: `eg:${ins.id}` }, { text: "✏️ Редактировать текст", callback_data: `et:${ins.id}` }]] }
       : modButtons(ins.id);
@@ -193,5 +194,5 @@ export async function POST(req) {
   }
   // Приложение админки (T-20261129-06): новое объявление ждёт модерации → уведомление сотрудникам с правом «Модерация».
   if (!canMod && row.status === "pending") await pushStaff("moderate", pushMsg.moderation({ id: ins.id, building_name: row.building_name, price: row.price }));
-  return Response.json({ ok: true, status: row.status });
+  return Response.json({ ok: true, status: row.status, photos: row.photos.length });
 }

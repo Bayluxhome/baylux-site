@@ -211,7 +211,7 @@ export async function POST(req) {
       price: fmtPrice(priceNum, currency), currency, price_num: priceNum,
       per: perFor(deal),
       about,
-      photos: Array.isArray(r.photos) ? r.photos.slice(0, 10) : [],
+      photos: Array.isArray(r.photos) ? r.photos.filter((u) => typeof u === "string" && u.length <= 600 && /^https:\/\/[^\s"'<>]+$/.test(u)).slice(0, 10) : [],
       photo_hashes: Array.isArray(r.photo_hashes) ? r.photo_hashes.slice(0, 10) : [],
       tg_user_id: session.id ?? null, owner_email: session.email || null,
       // Публикуем номер загрузившего на всех объектах; чужой телефон/Telegram из таблицы не показываем.

@@ -1,3 +1,4 @@
+import { isFetchablePhotoUrl } from "@/lib/photoStore";
 // 06.11.2026: автопроверка содержимого объявления перед мгновенной публикацией.
 // Фото — Google Cloud Vision (SafeSearch: обнажёнка/насилие + метки: «это недвижимость?»).
 // Текст — простые стоп-слова и ссылки. Любое подозрение → объявление уходит модератору (не публикуется).
@@ -25,13 +26,20 @@ export function textVerdict(...texts) {
   return BAD_TEXT.test(s) ? ["bad_text"] : [];
 }
 
+const MAX_IMG_BYTES = 12 * 1024 * 1024;
 async function toB64(url) {
+  // T-20261129-15: сервер скачивает фото только из хранилищ (свои, Supabase, R2), без переходов по редиректам
+  // и не больше 12 МБ. Раньше открывался любой адрес из объявления (SSRF, обход проверки фото).
+  if (!isFetchablePhotoUrl(url)) return null;
   const ctrl = new AbortController();
   const tm = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const r = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "BayluxModeration/1.0 (+https://bayluxhome.com)" } });
+    const r = await fetch(url, { signal: ctrl.signal, redirect: "error", headers: { "User-Agent": "BayluxModeration/1.0 (+https://bayluxhome.com)" } });
     if (!r.ok) return null;
-    return Buffer.from(await r.arrayBuffer()).toString("base64");
+    if (Number(r.headers.get("content-length") || 0) > MAX_IMG_BYTES) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > MAX_IMG_BYTES) return null;
+    return buf.toString("base64");
   } finally { clearTimeout(tm); }
 }
 

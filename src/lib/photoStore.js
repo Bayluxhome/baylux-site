@@ -25,11 +25,35 @@ export function r2PublicBase() {
 }
 
 // Наш ли это URL фото (Supabase или R2) — для фильтров вроде photo-report.
+// T-20261129-15: сверяем ХОСТ, а не подстроку: раньше проходила любая ссылка, где в пути есть
+// «/storage/v1/object/public/listing-photos/» (чужой сервер, javascript:).
 export function isOurPhotoUrl(u) {
-  if (typeof u !== "string") return false;
-  if (u.includes("/storage/v1/object/public/listing-photos/")) return true;
+  if (typeof u !== "string" || u.length > 600 || !u.startsWith("https://") || /[\s"'<>\\]/.test(u) || u.includes("..")) return false;
   const base = r2PublicBase();
-  return !!base && u.startsWith(base + "/");
+  if (base && u.startsWith(base + "/")) return true;
+  try {
+    const x = new URL(u);
+    const sb = new URL(env("SUPABASE_URL") || env("NEXT_PUBLIC_SUPABASE_URL"));
+    return !x.username && !x.password && x.host === sb.host && x.pathname.startsWith("/storage/v1/object/public/listing-photos/");
+  } catch { return false; }
+}
+
+// Можно ли серверу скачивать картинку по этой ссылке (проверка фото): наши хранилища и публичные хранилища
+// Supabase / R2 (старые фото до переноса). Любой другой адрес сервер не открывает (защита от SSRF).
+export function isFetchablePhotoUrl(u) {
+  if (isOurPhotoUrl(u)) return true;
+  if (typeof u !== "string" || u.length > 600 || !u.startsWith("https://")) return false;
+  try {
+    const x = new URL(u);
+    return !x.username && !x.password && !x.port && /\.(supabase\.co|r2\.dev)$/i.test(x.hostname);
+  } catch { return false; }
+}
+
+// Фото из запроса пользователя: только строки-ссылки на наши хранилища; keep = ссылки, уже стоящие в объявлении
+// (старые фото с прежних адресов при правке не теряются).
+export function cleanPhotoList(list, keep = [], max = 10) {
+  const old = new Set((Array.isArray(keep) ? keep : []).filter((x) => typeof x === "string"));
+  return (Array.isArray(list) ? list : []).filter((u) => typeof u === "string" && (isOurPhotoUrl(u) || old.has(u))).slice(0, max);
 }
 
 const sha256hex = (d) => crypto.createHash("sha256").update(d).digest("hex");
