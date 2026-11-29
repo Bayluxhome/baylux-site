@@ -69,7 +69,7 @@ export default function AdminParserCheck({ initial }) {
                 <span style={{ color: "var(--navy)" }}>{l.title || "—"}</span>
                 <span style={{ color: "var(--ink-soft)" }}>{[l.district, l.price].filter(Boolean).join(" · ")}</span>
                 <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>{fmtDay(l.created_at)} ({l.days} {t("pc_days")})</span>
-                <a href={l.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>{t("pc_on_site")}</a>
+                {l.url && <a href={l.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>{t("pc_on_site")}</a>}
                 {l.source_url && <a href={l.source_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>{t("pc_post")}</a>}
               </li>
             ))}

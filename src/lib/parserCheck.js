@@ -7,7 +7,8 @@
 // Этим модулем пользуются страница /admin/parser-check, API /api/admin/parser-check и cron parser-expire.
 import { fetchAll } from "@/lib/supabase";
 import { OPERATOR } from "@/config";
-import { slugify, cleanAddress } from "@/data/sheet";
+import { cleanAddress } from "@/data/sheet";
+import { getAllUnits } from "@/data/source";
 
 export const DAY_LIMIT = 20;      // контактов в день (r65)
 export const SILENCE_DAYS = 7;    // дней тишины после «Написали» → снять
@@ -96,7 +97,7 @@ function listingView(r) {
     rooms: r.rooms ?? null, area: r.area ?? null,
     created_at: r.created_at,
     days: Math.floor((Date.now() - new Date(r.created_at).getTime()) / DAY),
-    url: "https://bayluxhome.com/property/" + slugify(`${addr}-${r.type || ""}-${r.price || ""}`),
+    url: "", // страница на сайте: проставляет loadParserQueue (у архивных и скрытых дублей страницы нет)
     source_url: r.source_url || "",
     seller_type: r.seller_type || "",
   };
@@ -117,8 +118,10 @@ export async function loadChecks(supa) {
 
 // Полная картина для страницы и API.
 export async function loadParserQueue(supa, now = new Date()) {
-  const [rows, ck] = await Promise.all([loadParsedApproved(), loadChecks(supa)]);
+  const [rows, ck, units] = await Promise.all([loadParsedApproved(), loadChecks(supa), getAllUnits().catch(() => [])]);
   const { groups, noContact } = groupByContact(rows);
+  const slugById = new Map((units || []).map((u) => [String(u.id), u.slug]));
+  for (const g of groups) for (const l of g.listings) { const sl = slugById.get(String(l.id)); if (sl) l.url = "https://bayluxhome.com/property/" + sl; }
   const byKey = new Map();
   for (const c of ck.checks) for (const k of [c.contact_key, ...(Array.isArray(c.contact_ids) ? c.contact_ids : [])]) if (k && !byKey.has(k)) byKey.set(k, c);
   const start = dayStartGe(now);
