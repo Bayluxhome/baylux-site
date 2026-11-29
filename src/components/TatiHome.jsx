@@ -23,7 +23,8 @@ const HIST_TTL = 7 * 24 * 3600 * 1000;
 const MODES = ["rent", "buy", "let", "sell"];
 const SR_LANG = { ru: "ru-RU", en: "en-US", ka: "ka-GE" };
 const MAX_PHOTOS = 10;
-const MAX_REC_MS = 60000;
+const MAX_REC_MS = 180000;  // страховка: запись не дольше 3 минут
+const SILENCE_MS = 60000;   // страховка: 60 с тишины = стоп (без отправки, текст остаётся в поле)
 const AVATAR = "/tati-avatar.svg";
 const SUB_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=s_[A-Za-z0-9_-]+$/;
 // «Покажи на карте» (RU/EN/KA): короткая команда выполняется сразу на странице, без запроса к модели (п. H).
@@ -44,7 +45,7 @@ function loadHist() {
     if (!j || !Array.isArray(j.msgs) || !j.ts || Date.now() - j.ts > HIST_TTL) return null;
     const msgs = j.msgs
       .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(m.voice ? { voice: true } : {}), ...(m.cards ? { cards: cleanCards(m.cards), catalogUrl: safeUrl(m.catalogUrl) } : {}), ...(typeof m.sub === "string" && SUB_RE.test(m.sub) ? { sub: m.sub } : {}) }))
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(m.voice ? { voice: true } : {}), ...(m.cards ? { cards: cleanCards(m.cards), catalogUrl: safeUrl(m.catalogUrl) } : {}), ...(typeof m.sub === "string" && SUB_RE.test(m.sub) ? { sub: m.sub, ...(m.subOn ? { subOn: true } : {}) } : {}) }))
       .slice(-60);
     return { id: /^[A-Za-z0-9_-]{8,64}$/.test(String(j.id || "")) ? String(j.id) : "", msgs };
   } catch { return null; }
@@ -89,6 +90,7 @@ async function sha256Hex(file) {
 
 const IcMic = ({ s = 28 }) => (<svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>);
 const IcClip = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.3 3.3 0 014.7 4.7L10.2 18.7a1.7 1.7 0 01-2.4-2.4L15.5 8.6" /></svg>);
+const IcX = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>);
 const IcSend = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>);
 
 export default function TatiHome({ count = 0, lab = false }) {
@@ -105,7 +107,6 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [hint, setHint] = useState("");
   const [live, setLive] = useState(null);   // живая расшифровка: { fin, part }, пока идёт запись
   const [vbar, setVbar] = useState(false);  // кнопки «Отправить / Стереть» после голоса
-  const [auto, setAuto] = useState(0);      // секунд до автоотправки распознанного (0 = нет)
   const [photos, setPhotos] = useState([]); // [{ file, url }]
   const [draft, setDraft] = useState(null);
   const [book, setBook] = useState(null);   // { cards, pick, name, phone, state }
@@ -128,6 +129,8 @@ export default function TatiHome({ count = 0, lab = false }) {
   const liveOn = useRef(true);   // false после ответа сервера «живая расшифровка выключена»
   const inputVal = useRef("");
   const sendRef = useRef(null);
+  const busyRef = useRef(false);
+  const subWatch = useRef(null); // ожидание «Старт» в боте после нажатия «Подписаться в Telegram»
   const loginTimer = useRef(null);
   const loginToken = useRef("");
   const fullRef = useRef(false);
@@ -198,16 +201,53 @@ export default function TatiHome({ count = 0, lab = false }) {
   useEffect(() => () => { document.body.classList.remove("th-lock"); }, []);
   // Компьютер: после первого сообщения курсор сразу в нижнем поле, можно продолжать печатать.
   const talk = msgs.length > 0;
-  // Автоотправка распознанного голосом: отсчёт 3 с; любое касание поля ввода, «Стереть» или «Отправить» его снимают.
+  // ── Подписка в Telegram: после нажатия кнопки ждём, пока человек нажмёт «Старт» в боте (Дмитрий 29.11 04:22) ──
+  async function subActive(token) {
+    try { const j = await fetch("/api/tati/sub-status?t=" + encodeURIComponent(token), { cache: "no-store" }).then((r) => r.json()); return !!(j && j.ok && j.active); } catch { return false; }
+  }
+  function subStop() { const w = subWatch.current; if (w) { clearInterval(w.timer); subWatch.current = null; } }
+  function subDone(w) {
+    if (subWatch.current !== w) return;
+    subStop();
+    setMsgs((m) => [...m.map((x) => (x.sub === w.url ? { ...x, subOn: true } : x)), { role: "assistant", content: t("th_sub_on") }]);
+  }
+  async function subTick(w) {
+    if (subWatch.current !== w || w.busy) return false;
+    if (Date.now() > w.until) { subStop(); return false; }
+    w.busy = true;
+    const on = await subActive(w.token);
+    w.busy = false;
+    if (on) subDone(w);
+    return on;
+  }
+  function subWatchStart(url) {
+    const token = String(url).split("start=s_")[1] || "";
+    if (!token) return;
+    subStop();
+    const w = { url, token, until: Date.now() + 10 * 60e3, warned: false, away: false, busy: false, timer: 0 };
+    w.timer = setInterval(() => { if (document.hidden) { w.away = true; return; } subTick(w); }, 3000);
+    subWatch.current = w;
+  }
   useEffect(() => {
-    if (!auto) return undefined;
-    const id = setTimeout(() => {
-      if (auto > 1) { setAuto(auto - 1); return; }
-      setAuto(0);
-      if (inputVal.current.trim()) sendRef.current?.(null, inputVal.current);
-    }, 1000);
-    return () => clearTimeout(id);
-  }, [auto]);
+    // Вернулся из Telegram на сайт: несколько быстрых проверок; подтверждения нет = один раз подсказываем нажать «Старт».
+    const back = async () => {
+      const w = subWatch.current;
+      if (!w || document.hidden) { if (w) w.away = true; return; }
+      if (!w.away) return;
+      w.away = false;
+      for (const ms of [0, 1500, 2500, 3000]) {
+        if (ms) await new Promise((r) => setTimeout(r, ms));
+        if (subWatch.current !== w || document.hidden) return;
+        if (await subTick(w)) return;
+      }
+      if (subWatch.current === w && !w.warned) { w.warned = true; setMsgs((m) => [...m, { role: "assistant", content: t("th_sub_wait") }]); }
+    };
+    const blur = () => { if (subWatch.current) subWatch.current.away = true; }; // Telegram открылся отдельным приложением
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    window.addEventListener("blur", blur);
+    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); window.removeEventListener("blur", blur); subStop(); };
+  }, []);
   useEffect(() => {
     if (!talk || !loaded.current || isPhone()) return;
     inputRef.current?.focus({ preventScroll: true });
@@ -242,7 +282,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     const text = String(preset ?? input).trim();
     if (!text || busy) return;
     const voice = voiceNext.current; voiceNext.current = false;
-    setAuto(0); setVbar(false);
+    setVbar(false);
     const wantsMap = MAP_RE.test(text);
     if (wantsMap && text.length <= 40) {
       const lc = [...msgs].reverse().find((m) => m.cards && m.cards.length);
@@ -272,17 +312,20 @@ export default function TatiHome({ count = 0, lab = false }) {
   }
 
   // ── Голос ──
-  function putText(text, note, liveDone) {
+  // Распознанный текст кладём в поле ввода и НЕ отправляем сам: человек правит и жмёт «Отправить» (на телефоне клавиатуру не открываем).
+  function putText(text, note) {
     setInput((cur) => (cur ? cur + " " : "") + text);
     voiceNext.current = true;
     setHint(note);
     setVbar(true);
-    // Живая расшифровка: текст уходит Tati сам через 3 с, если его не трогать (на телефоне клавиатуру не открываем).
-    if (liveDone) setAuto(3); else inputRef.current?.focus();
+    if (!isPhone()) inputRef.current?.focus();
   }
   function clearVoice() {
-    setInput(""); voiceNext.current = false; setAuto(0); setVbar(false); setHint("");
+    setInput(""); voiceNext.current = false; setVbar(false); setHint("");
   }
+  // Кнопки во время записи: «Отправить» = стоп и сразу Tati; «Отмена» = стоп, запись выбрасываем.
+  const voiceSend = () => { try { rec.current?.stop?.("send"); } catch { setMic("idle"); } };
+  const voiceCancel = () => { try { rec.current?.stop?.("cancel"); } catch { setMic("idle"); } };
   function browserSpeech() {
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
     if (!SR) { setHint(t("th_mic_off")); return; }
@@ -303,18 +346,29 @@ export default function TatiHome({ count = 0, lab = false }) {
     const tokenP = ctx ? fetch("/api/tati/stt-token", { method: "POST", cache: "no-store" }).then((r) => r.json()).then((j) => { if (j && j.error === "off") liveOn.current = false; return j && j.ok && j.token ? j : null; }).catch(() => null) : null;
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { try { ctx?.close(); } catch { /* закрыт */ } setHint(t("th_mic_denied")); return; }
-    let liveSess = null, liveDead = !ctx, liveText = "", stopReq = false;
+    // how: чем закончилась запись. keep = повторное нажатие на микрофон (текст в поле), send = «Отправить»,
+    // cancel = «Отмена», auto = страховка (60 с тишины или 3 минуты): без отправки, текст остаётся в поле.
+    let liveSess = null, liveDead = !ctx, liveText = "", stopReq = false, how = "keep";
+    let lastVoice = Date.now(), lastSeen = "", an = null, anBuf = null;
+    if (ctx) { try { an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an); anBuf = new Uint8Array(an.fftSize); } catch { an = null; } }
     const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
     const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
     const chunks = [];
     mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
     mr.onstop = async () => {
       stream.getTracks().forEach((tr) => tr.stop());
-      clearTimeout(mr._cap); rec.current = null;
+      clearTimeout(mr._cap); clearInterval(mr._sil); rec.current = null;
       try { ctx?.close(); } catch { /* закрыт */ }
       setLive(null);
+      if (how === "cancel") { setMic("idle"); setHint(""); return; }
+      const finish = (text) => {
+        if (how === "send" && !busyRef.current) {
+          voiceNext.current = true; setHint("");
+          sendRef.current?.(null, ((inputVal.current ? inputVal.current + " " : "") + text).trim());
+        } else putText(text, t(how === "auto" ? "th_mic_paused" : "th_mic_check"));
+      };
       // Живая расшифровка дала текст: обычное распознавание не нужно. Иначе откат: та же запись уходит в /api/tati/stt.
-      if (liveText) { setMic("idle"); putText(liveText, t("th_mic_check"), true); return; }
+      if (liveText) { setMic("idle"); finish(liveText); return; }
       const blob = new Blob(chunks, { type: mr.mimeType || type || "audio/webm" });
       if (blob.size < 800) { setMic("idle"); setHint(t("th_mic_fail")); return; }
       setMic("wait");
@@ -322,28 +376,33 @@ export default function TatiHome({ count = 0, lab = false }) {
         const fd = new FormData();
         fd.append("audio", blob, "voice"); fd.append("lang", lang);
         const j = await fetch("/api/tati/stt", { method: "POST", body: fd }).then((r) => r.json());
-        if (j.ok && j.text) putText(j.text, t("th_mic_check")); else setHint(j.error === "off" ? t("th_mic_off") : j.error === "empty" ? t("th_mic_empty") : t("th_mic_fail"));
+        if (j.ok && j.text) finish(j.text); else setHint(j.error === "off" ? t("th_mic_off") : j.error === "empty" ? t("th_mic_empty") : t("th_mic_fail"));
       } catch { setHint(t("th_mic_fail")); }
       setMic("idle");
     };
     const stopMr = () => { try { if (mr.state !== "inactive") mr.stop(); } catch { setMic("idle"); } };
-    rec.current = { stop() { stopReq = true; if (liveSess && !liveDead) liveSess.stop(); else stopMr(); } };
+    rec.current = { stop(h) { if (stopReq) { if (h === "cancel") how = h; return; } how = h || "keep"; stopReq = true; if (liveSess && !liveDead) liveSess.stop(); else stopMr(); } };
     setMic("rec"); setHint("");
     mr.start();
     if (ctx) {
       setLive({ fin: "", part: "" });
       liveSess = startLive({
         stream, ctx, tokenP, lang,
-        onText: (fin, part) => setLive({ fin, part }),
+        onText: (fin, part) => { const cur = fin + "|" + part; if (cur !== lastSeen) { lastSeen = cur; lastVoice = Date.now(); } setLive({ fin, part }); },
         onDone: (text) => { liveDead = true; liveText = text; stopMr(); },
-        onFail: () => { liveDead = true; setLive(null); if (stopReq) stopMr(); }, // запись продолжается, уйдёт в обычное распознавание
+        onFail: () => { liveDead = true; lastVoice = Date.now(); setLive(null); if (stopReq) stopMr(); }, // запись продолжается, уйдёт в обычное распознавание
       });
     }
-    mr._cap = setTimeout(() => { try { rec.current?.stop?.(); } catch { /* уже остановлена */ } }, MAX_REC_MS);
+    // Страховка, без отправки: 60 с тишины (живая расшифровка: нет новых слов; без неё: по уровню звука) или 3 минуты записи.
+    mr._sil = setInterval(() => {
+      if (liveDead && an) { try { an.getByteTimeDomainData(anBuf); let pk = 0; for (let i = 0; i < anBuf.length; i++) { const d = Math.abs(anBuf[i] - 128); if (d > pk) pk = d; } if (pk > 10) lastVoice = Date.now(); } catch { /* нет данных */ } }
+      if (Date.now() - lastVoice > SILENCE_MS) { try { rec.current?.stop?.("auto"); } catch { /* уже остановлена */ } }
+    }, 500);
+    mr._cap = setTimeout(() => { try { rec.current?.stop?.("auto"); } catch { /* уже остановлена */ } }, MAX_REC_MS);
   }
   function toggleMic() {
     if (mic === "wait") return;
-    if (mic === "rec") { try { rec.current?.stop?.(); } catch { setMic("idle"); } return; }
+    if (mic === "rec") { try { rec.current?.stop?.("keep"); } catch { setMic("idle"); } return; }
     if (sttOn.current) serverRecord(); else browserSpeech();
   }
 
@@ -444,17 +503,24 @@ export default function TatiHome({ count = 0, lab = false }) {
     } catch { setBook({ ...book, state: "err" }); }
   }
 
-  const micHint = hint || (mic === "rec" ? t(live ? "th_mic_live" : "th_mic_on") : mic === "wait" ? t("th_mic_wait") : t("th_mic_idle"));
+  const recUi = mic === "rec" && !!sttOn.current; // запись с кнопками «Отправить / Отмена» (не распознавание браузера)
+  const recHint = t(recUi ? "th_mic_live" : "th_mic_on");
+  const micHint = hint || (mic === "rec" ? recHint : mic === "wait" ? t("th_mic_wait") : t("th_mic_idle"));
   inputVal.current = input;
   sendRef.current = send;
-  // Строка под микрофоном: пока говорят, серым черновик и чёрным окончательный текст; после — «Отправить / Стереть».
-  const liveLine = (cls) => (live || (vbar && input.trim())) ? (
-    <div className={"th-live" + (cls ? " " + cls : "")} aria-live="polite">
-      {live ? (
-        <p className="th-live-tx">{live.fin && <b>{live.fin} </b>}{live.part && <span>{live.part}</span>}{!live.fin && !live.part && <span>…</span>}</p>
-      ) : (
+  busyRef.current = busy;
+  // Строка под микрофоном: пока говорят, серым черновик и чёрным окончательный текст + «Отправить / Отмена»;
+  // после остановки без отправки — «Отправить / Стереть» (текст уже в поле ввода, его можно править).
+  const liveLine = (cls) => (recUi || live || (vbar && input.trim())) ? (
+    <div className={"th-live" + (cls ? " " + cls : "")}>
+      {live && <p className="th-live-tx" aria-live="polite">{live.fin && <b>{live.fin} </b>}{live.part && <span>{live.part}</span>}{!live.fin && !live.part && <span>…</span>}</p>}
+      {recUi ? (
+        <div className="th-live-acts th-live-rec">
+          <button type="button" className="th-live-send th-live-go" onClick={voiceSend}><IcSend /> {t("th_send")}</button>
+          <button type="button" className="th-live-clear th-live-x" onClick={voiceCancel}><IcX /> {t("th_live_cancel")}</button>
+        </div>
+      ) : !live && (
         <div className="th-live-acts">
-          {auto > 0 && <span className="th-live-auto">{t("th_live_auto").replace("{n}", String(auto))}</span>}
           <button type="button" className="th-live-send" disabled={busy} onClick={() => send(null, input)}>{t("th_send")}</button>
           <button type="button" className="th-live-clear" onClick={clearVoice}>{t("th_live_clear")}</button>
         </div>
@@ -476,7 +542,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   const composer = (inTalk) => (
     <form className="th-inputbar" onSubmit={send}>
       <label htmlFor="tati-input" className="th-sr">{t("th_input_label")}</label>
-      <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); setAuto(0); if (!e.target.value) { voiceNext.current = false; setVbar(false); } }} onPointerDown={() => setAuto(0)} onKeyDown={(e) => { if (e.key !== "Enter") setAuto(0); }} onFocus={inTalk ? openFull : undefined}
+      <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); if (!e.target.value) { voiceNext.current = false; setVbar(false); } }} onFocus={inTalk ? openFull : undefined}
         maxLength={1000} placeholder={inTalk ? t("th_ph_talk") : t("th_ph_" + mode)} autoComplete="off" enterKeyHint="send" />
       <button type="button" className="th-sq" aria-label={t("th_attach")} onClick={() => fileRef.current?.click()}><IcClip />{photos.length > 0 && <i>{photos.length}</i>}</button>
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
@@ -564,12 +630,14 @@ export default function TatiHome({ count = 0, lab = false }) {
               ) : (
                 <div key={i} className="th-turn">
                   <div className="th-row"><img src={AVATAR} alt="" width={28} height={28} /><div className="th-b th-b-a"><Reply text={m.content} /></div></div>
-                  {m.sub && (
+                  {m.sub && (m.subOn ? (
+                    <div className="th-sub"><span className="th-sub-ok">{t("th_sub_on")}</span></div>
+                  ) : (
                     <div className="th-sub">
-                      <a className="th-gold" href={m.sub} target="_blank" rel="noopener noreferrer">{t("th_sub_btn")}</a>
+                      <a className="th-gold" href={m.sub} target="_blank" rel="noopener noreferrer" onClick={() => subWatchStart(m.sub)}>{t("th_sub_btn")}</a>
                       <span className="th-soft th-small">{t("th_sub_note")}</span>
                     </div>
-                  )}
+                  ))}
                   {/* То же самое уведомлением в приложение Baylux (этап 2 приложения): вместо Telegram или вместе с ним */}
                   {m.sub && <AppPush subUrl={m.sub} />}
                   {m.cards && m.cards.length > 0 && (
@@ -685,7 +753,7 @@ export default function TatiHome({ count = 0, lab = false }) {
               {modeBtns}
               {composer(true)}
               {liveLine("")}
-              <div className="th-hint" aria-live="polite">{hint || (mic === "rec" ? t(live ? "th_mic_live" : "th_mic_on") : mic === "wait" ? t("th_mic_wait") : "")}</div>
+              <div className="th-hint" aria-live="polite">{hint || (mic === "rec" ? recHint : mic === "wait" ? t("th_mic_wait") : "")}</div>
             </div>
           </div>
         )}

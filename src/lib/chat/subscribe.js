@@ -11,6 +11,7 @@
 import { randomBytes } from "crypto";
 import { searchUnits } from "./search.js";
 import { AREA_RE } from "../geo/area.js";
+import { condName } from "../condition.js";
 
 // Бот сайта — тот же, что TELEGRAM_BOT_TOKEN и вебхук /api/tg (вход на сайт: /api/tg-login-init).
 export const BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || "baylux_leads_bot").replace(/^@/, "");
@@ -69,6 +70,8 @@ export async function createSubscription(db, input, ctx = {}) {
 const TXT = {
   ru: {
     subscribed: "Вы подписались на подборки Baylux. Мои подписки, пауза и остановка: /podpiski. Отписаться от всего: /stop",
+    ready: "Готово, вы подписаны:", will: "Пришлю новые квартиры, как появятся.", now: "Подходящие варианты сейчас:",
+    none_now: "Сейчас точных совпадений нет.", manage: "Мои подписки: /podpiski. Отписаться от всего: /stop",
     channel: "Новые объявления собственников и наши объекты выходят в канале:",
     first: "Подборка по вашему запросу:",
     none: "Сейчас точных совпадений нет. Как только появятся подходящие варианты, пришлю их сюда.",
@@ -79,6 +82,8 @@ const TXT = {
   },
   en: {
     subscribed: "You have subscribed to Baylux selections. My subscriptions, pause and stop: /podpiski. Unsubscribe from everything: /stop",
+    ready: "Done, you are subscribed:", will: "I will send new flats as soon as they appear.", now: "Matching options right now:",
+    none_now: "No exact matches right now.", manage: "My subscriptions: /podpiski. Unsubscribe from everything: /stop",
     channel: "New listings from owners and our own properties are posted in the channel:",
     first: "Selection for your request:",
     none: "No exact matches right now. As soon as suitable options appear, I will send them here.",
@@ -89,6 +94,8 @@ const TXT = {
   },
   ka: {
     subscribed: "თქვენ გამოიწერეთ Baylux-ის შერჩევები. ჩემი გამოწერები, პაუზა და გაჩერება: /podpiski. ყველაფრის გაუქმება: /stop",
+    ready: "მზადაა, გამოწერა ჩართულია:", will: "ახალ ბინებს გამოჩენისთანავე გამოგიგზავნით.", now: "შესაფერისი ვარიანტები ახლა:",
+    none_now: "ზუსტი შესაბამისობა ახლა არ არის.", manage: "ჩემი გამოწერები: /podpiski. ყველაფრის გაუქმება: /stop",
     channel: "მესაკუთრეების ახალი განცხადებები და ჩვენი ობიექტები ქვეყნდება არხზე:",
     first: "შერჩევა თქვენი მოთხოვნით:",
     none: "ზუსტი შესაბამისობა ახლა არ არის. შესაფერისი ვარიანტების გამოჩენისთანავე აქ გამოგიგზავნით.",
@@ -104,16 +111,18 @@ const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</
 /** Текст первой подборки (HTML для Telegram). units — публичная выдача (getAllUnits + stripPrivate). */
 export function firstSelectionText(sub, units, { siteUrl, rate } = {}) {
   const t = L(sub.lang);
-  const res = searchUnits(units, { ...(sub.query || {}), limit: 5 }, { rate, lang: sub.lang, widen: false }); // подписка: только точные совпадения, без «поиска шире»
-  const lines = [`✅ ${esc(t.subscribed)}`, ""];
+  const res = searchUnits(units, { ...(sub.query || {}), limit: 3 }, { rate, lang: sub.lang, widen: false }); // подписка: только точные совпадения, без «поиска шире»
+  // Первое сообщение после «Старт» сразу подтверждает подписку и называет запрос (Дмитрий 29.11 04:22).
+  const lines = [`✅ <b>${esc(t.ready)}</b> ${esc(subLabel(sub.query, sub.lang))}`, esc(t.will), ""];
   if (res.items.length) {
-    lines.push(`<b>${esc(t.first)}</b>`);
+    lines.push(`<b>${esc(t.now)}</b>`);
     res.items.forEach((c, i) => {
       const where = [c.address, c.city].filter(Boolean).join(", ");
       lines.push(`${i + 1}. ${esc(c.title)} · ${esc(c.price)}${where ? ` · ${esc(where)}` : ""}\n${siteUrl}${c.url}`);
     });
-  } else lines.push(esc(t.none));
+  } else lines.push(esc(t.none_now));
   if (sub.collection_token) lines.push("", `${esc(t.coll)} ${siteUrl}/c/${sub.collection_token}`);
+  lines.push("", esc(t.manage));
   return { text: lines.join("\n"), count: res.items.length };
 }
 
@@ -146,7 +155,8 @@ export async function handleSubscribeStart(deps, msg, token) {
   if (e2) { await send(chat, esc(L(sub.lang).bad)); return { ok: false, error: "db" }; }
   const units = await deps.loadUnits();
   const { text, count } = firstSelectionText({ ...sub, ...upd }, units, deps);
-  await send(chat, text);
+  // Кнопки «Пауза / Остановить / Изменить запрос» сразу под подтверждением (send без третьего параметра их просто не покажет).
+  await send(chat, text, subKeyboard(sub.id, sub.lang, deps.siteUrl));
   // Бот не может сам подписать человека на канал: даём ссылку (канал по городу запроса).
   try { const ch = deps.channelUrl ? deps.channelUrl(sub.query?.city) : ""; if (ch) await send(chat, esc(L(sub.lang).channel) + " " + ch); } catch { /* ссылка на канал не обязательна */ }
   return { ok: true, count };
@@ -211,7 +221,7 @@ export function subKeyboard(subId, lang, siteUrl) {
 export function subLabel(query, lang) {
   const t = M(lang), q = query || {};
   const cur = String(q.currency || "").toUpperCase() === "GEL" ? "₾" : "$";
-  const parts = [t.deal[q.deal] || "", q.city || "", q.district || "", q.area ? t.area : "", q.near ? `${t.near} ${q.near}` : "",
+  const parts = [t.deal[q.deal] || "", q.city || "", q.district || "", q.area ? t.area : "", q.near ? `${t.near} ${q.near}` : "", condName(LANGS.includes(lang) ? lang : "ru", q.condition),
     q.rooms != null && q.rooms !== "" ? (Number(q.rooms) === 0 ? t.studio : `${q.rooms} ${t.rooms}`) : "",
     q.budget_min ? `${t.from} ${cur}${q.budget_min}` : "", q.budget_max ? `${t.upto} ${cur}${q.budget_max}` : ""].filter(Boolean);
   return parts.join(" · ") || t.any;

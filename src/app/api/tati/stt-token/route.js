@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
 
-const MAX_SESSION_S = 90;
+const MAX_SESSION_S = 200; // запись в браузере не дольше 3 минут (TatiHome MAX_REC_MS) + запас
 const PER_10MIN = 20; // токенов с одного IP за 10 минут (память инстанса, первый рубеж)
 const hits = new Map();
 const MODELS = ["scribe_v2_realtime", "scribe_v3_live"];

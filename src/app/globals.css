@@ -998,6 +998,11 @@ body.th-on header.site .loc-btn{background:rgba(255,255,255,.08);color:#fff;bord
 .th-live-send{border:0;background:var(--grad-gold)}
 .th-live-send:disabled{opacity:.6;cursor:progress}
 .th-live-send:focus-visible,.th-live-clear:focus-visible{outline:3px solid #2B7BD6;outline-offset:2px}
+.th-live-tx+.th-live-acts{margin-top:8px}
+.th-live-go,.th-live-x{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px}
+.th-live-go{flex:1 1 160px;padding:12px 28px;font-size:17px;box-shadow:0 6px 18px rgba(201,169,97,.35)}
+.th-live-x{padding:12px 20px;font-size:15px}
+.th-sub-ok{display:inline-flex;align-items:center;min-height:40px;padding:8px 16px;border-radius:999px;background:#E8F5EC;color:#1E6B3A;font-size:14px;font-weight:700}
 .th-egs{display:flex;flex-wrap:wrap;gap:8px;font-size:14px;align-items:center}
 .th-egs span{color:#4A5868}
 .th-egs button{background:#F2EEE4;border:0;border-radius:999px;padding:7px 12px;font:inherit;color:var(--navy);cursor:pointer}

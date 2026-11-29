@@ -35,7 +35,9 @@ function b64(int16) {
 }
 
 // tokenP: Promise → { token, model, lang } | null. silence — пауза в секундах, после которой фраза считается законченной.
-// onText(final, partial) — на каждое обновление; onDone(text) — фраза закончена (text может быть пустым);
+// Запись идёт, пока вызывающий сам не вызовет stop() (Дмитрий 29.11 04:22: паузы в речи запись не обрывают,
+// фразы после каждой паузы копятся в final).
+// onText(final, partial) — на каждое обновление; onDone(text) — после stop(): весь текст (может быть пустым);
 // onFail(code) — живая расшифровка не получилась (вызывающий откатывается на обычную запись).
 export function startLive({ stream, ctx, tokenP, lang = "", silence = 1.5, onText, onDone, onFail }) {
   let ws = null, started = false, over = false, stopping = false;
@@ -123,7 +125,7 @@ export function startLive({ stream, ctx, tokenP, lang = "", silence = 1.5, onTex
         const tx = clean(m.text);
         if (tx) { fin = (fin ? fin + " " : "") + tx; }
         part = ""; onText?.(fin, part);
-        if (fin || stopping) done(); // пауза после сказанного = конец фразы
+        if (stopping) done(); // пауза в речи запись не заканчивает: ждём stop()
         return;
       }
       if (type === "warning") return;

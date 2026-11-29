@@ -521,7 +521,7 @@ async function onMessage(msg) {
       db: supa, siteUrl: SITE, rate: await getUsdGel().catch(() => 2.7),
       loadUnits: async () => (await getOwnUnits()).map(stripPrivate), // подборка подписчику: без парсинга (T-20261129-01)
       channelUrl: (city) => channelForCity(city)?.url || "", // после подписки зовём в канал (решение Дмитрия 28.11 23:54)
-      send: (chat_id, html) => tg("sendMessage", { chat_id, text: html, parse_mode: "HTML", disable_web_page_preview: true }),
+      send: (chat_id, html, kb) => tg("sendMessage", { chat_id, text: html, parse_mode: "HTML", disable_web_page_preview: true, ...(kb ? { reply_markup: kb } : {}) }),
     };
     try {
       if (subToken) await handleSubscribeStart(deps, msg, subToken);
