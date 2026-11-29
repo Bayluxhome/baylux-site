@@ -5,6 +5,8 @@
 export function rowTier(r) {
   const bxMail = /^bayluxhome@/i.test(String(r?.owner_email || ""));
   if (r?.managed_by_baylux) return 4;
+  // Парсинг, автор которого подтвердил «актуально, я собственник» (очередь «Парсинг: проверка», sql/051) = от собственника.
+  if (r?.parser_check === "owner") return 3;
   if (!r?.batch_id && !r?.source_url) return bxMail ? 4 : (r?.seller_type === "agent" ? 2 : 3);
   return r?.owner_email && !bxMail ? 2 : 1;
 }
@@ -22,7 +24,8 @@ export function verifiedAtRow(r, tier, parsed) {
   return ts.length ? new Date(Math.max(...ts)).toISOString() : "";
 }
 // Парсинг = объявление, пришедшее загрузчиком из чужих групп (есть ссылка на исходный пост). Объекты в управлении Baylux не парсинг.
-export const isParsedRow = (r) => !!String(r?.source_url || "").trim() && !r?.managed_by_baylux;
+// Подтверждённые собственником (parser_check = owner) парсингом больше не считаются.
+export const isParsedRow = (r) => !!String(r?.source_url || "").trim() && !r?.managed_by_baylux && r?.parser_check !== "owner";
 
 // Сколько дней парсинг ещё виден в каталоге и на карте (считая от created_at).
 // ВЫКЛЮЧЕНО по умолчанию (0 = показывать как раньше): массовое скрытие включается переменной PARSER_MAX_DAYS=30

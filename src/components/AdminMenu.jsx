@@ -26,6 +26,7 @@ export default function AdminMenu({ flags = {}, leadsNew = 0 }) {
     { href: flags.moderate ? "/admin" : flags.complexes ? "/admin/complexes" : "/admin/crm/objects", label: t("adm_objects"), show: flags.moderate || flags.complexes || flags.crm, on: objectsOn, sub: true },
     { href: "/my/clients", label: t("adm_clients"), show: true, on: false, sub: true },
     { href: "/admin/crm/showings", label: t("adm_showings"), show: flags.crm, on: is("/admin/crm/showings"), sub: true },
+    { href: "/admin/parser-check", label: t("adm_parser_check"), show: flags.crm || flags.moderate, on: is("/admin/parser-check"), sub: true },
     { href: "/my/collections", label: t("adm_collections"), show: true, on: false },
     { href: "/admin/news", label: t("adm_news"), show: flags.news, on: is("/admin/news") },
   ].filter((x) => x.show);

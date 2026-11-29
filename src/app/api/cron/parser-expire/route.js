@@ -8,6 +8,7 @@ import { supa } from "@/lib/supabase";
 import { verifySession, isSuperAdmin } from "@/lib/session";
 import { parserMaxDays } from "@/lib/tier";
 import { invalidateBuildings } from "@/data/source";
+import { runSilenceOff } from "@/lib/parserCheck";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,14 @@ async function run(req) {
     parsed_fresh: await count(parsed(base()).gte("created_at", cutoff)),
   };
   if (dry) return Response.json({ ok: true, dry: true, days, cutoff, ...stats, hide_on_site: parserMaxDays() > 0, on: String(process.env.PARSER_EXPIRE || "").toLowerCase() === "on" });
-  if (String(process.env.PARSER_EXPIRE || "").toLowerCase() !== "on") return Response.json({ ok: true, skipped: "off", days, ...stats });
+  // Очередь «Парсинг: проверка» (решение Дмитрия 29.11 01:27): 7 дней тишины после «Написали» → объявления контакта
+  // снимаются с публикации (status = rejected, не удаляются). Выключить: PARSER_CHECK_AUTO=off в Vercel.
+  let silence = { skipped: "off" };
+  if (String(process.env.PARSER_CHECK_AUTO || "on").toLowerCase() !== "off") {
+    try { silence = await runSilenceOff(supa); } catch (e) { silence = { ok: false, error: String(e?.message || e).slice(0, 120) }; }
+    if (silence.removed) invalidateBuildings();
+  }
+  if (String(process.env.PARSER_EXPIRE || "").toLowerCase() !== "on") return Response.json({ ok: true, skipped: "off", days, silence, ...stats });
 
   // Снимаем порциями (не больше 2000 за запуск), ничего не удаляя.
   let changed = 0, err = "";
