@@ -353,6 +353,9 @@ export async function publishCrmObject(id, opts = {}) {
   const { data: obj, error } = await supa.from("crm_objects").select("*").eq("id", id).maybeSingle();
   if (error) return { ok: false, id, reason: "db" };
   if (!obj) return { ok: false, id, reason: "not_found" };
+  // Объект сейчас выкладывает cron (vykladka = publishing, захват не старше 15 минут): второй запуск не начинаем,
+  // иначе получились бы два объявления и два поста в канале. Сам cron передаёт claimed: true.
+  if (obj.vykladka === "publishing" && !opts.claimed && Date.now() - Date.parse(obj.updated_at || 0) < 15 * 60e3) return { ok: false, id, reason: "busy", object: pub(obj) };
   let blk = blockers(obj, { force });
   if (blk.length) return { ok: false, id, reason: blk[0], blockers: blk, object: pub(obj) };
   if (opts.dry) return { ok: true, id, dry: true, would: obj.listing_id ? "update" : "create", need_photos_from_link: !objPhotos(obj).length, object: pub(obj) };
@@ -458,6 +461,24 @@ export async function publishCrmObject(id, opts = {}) {
   return { ok: true, id, mode, listing_id: lid, url: listingUrl(row), photos: row.photos.length, has_point: row.lat != null, snap, desc_by: desc.by, object: pub(obj), row: obj };
 }
 
+// Удалить пост объявления из Telegram-канала и очистить tg_post_id (уточнение Дмитрия 29.11 04:55: снятие удаляет пост).
+// Возвращает число удалённых сообщений. Если Telegram не ответил, tg_post_id остаётся: следующий обход cron повторит.
+async function deleteChannelPosts(listingId, post) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const ch = post?.tg_channel || process.env.TELEGRAM_CHANNEL || "";
+  if (!post?.tg_post_id || !ch || !token) return 0;
+  let n = 0, net = false;
+  for (const mid of String(post.tg_post_id).split(",")) {
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${token}/deleteMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: ch, message_id: Number(mid) }), signal: AbortSignal.timeout(8000) });
+      const j = await r.json().catch(() => null);
+      if (j?.ok) n++;
+    } catch { net = true; }
+  }
+  if (!net) { try { await supa.from("listings").update({ tg_post_id: null }).eq("id", listingId); } catch { /* останется до следующего обхода */ } }
+  return n;
+}
+
 // ── Снятие (не удаление) ──────────────────────────────────────────────────────────────────────
 // kind: rented | sold | off. Для «сдана» дата освобождения (svobodna_s) уходит в listings.available_from:
 // она видна в календаре «Освобождение квартир» и по ней приходит напоминание.
@@ -466,15 +487,19 @@ export async function unpublishCrmObject(obj, kind) {
   const nowIso = new Date().toISOString();
   const upd = { status: "rejected", actual_answer: kind === "off" ? "off" : kind, actual_answered_at: nowIso };
   if (kind === "rented") { upd.available_from = obj.svobodna_s || null; upd.avail_reminded_at = null; }
+  // Пост в канале: запоминаем до снятия, удаляем после (как «Сдана / продана» в кабинете, api/my-listing).
+  let post = null;
+  try { post = (await supa.from("listings").select("tg_post_id, tg_channel").eq("id", obj.listing_id).maybeSingle()).data; } catch { /* без поста */ }
   let r = await supa.from("listings").update(upd).eq("id", obj.listing_id).eq("status", "approved").select("id");
   if (r.error) r = await supa.from("listings").update({ status: "rejected" }).eq("id", obj.listing_id).eq("status", "approved").select("id");
   if (r.error) return { ok: false, n: 0 };
   const n = (r.data || []).length;
+  const posts = await deleteChannelPosts(obj.listing_id, post);
   if (n) {
     await supa.from("crm_objects").update({ vykladka: "removed", updated_at: nowIso }).eq("id", obj.id);
     try { revalidateListings(); } catch { /* кэш обновится сам */ }
   }
-  return { ok: true, n };
+  return { ok: true, n, posts };
 }
 // После правки объекта в CRM: «сдана / продана» или выкладка «снять» → объявление снимается само;
 // у сданного объекта изменилась дата освобождения → обновляем её в снятом объявлении.

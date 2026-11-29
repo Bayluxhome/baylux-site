@@ -37,7 +37,7 @@ export const CRM = {
       { key: "term", type: "text", max: 100 },
       { key: "status", type: "enum", opts: ["free", "showing", "rented", "sold"], def: "free", keep: true },
       { key: "svobodna_s", type: "date" },
-      { key: "vykladka", type: "enum", opts: ["ready", "published", "remove", "update", "removed"] },
+      { key: "vykladka", type: "enum", opts: ["ready", "published", "remove", "update", "removed", "check", "publishing"] },
       { key: "confirmed_at", type: "datetime" },
       { key: "listing_id", type: "text", max: 100 },
       { key: "url_myhome", type: "text", max: 500 },

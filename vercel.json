@@ -41,6 +41,10 @@
       "schedule": "12-59/20 * * * *"
     },
     {
+      "path": "/api/cron/crm-publish",
+      "schedule": "4-59/15 * * * *"
+    },
+    {
       "path": "/api/cron/tati-bank",
       "schedule": "* 23 * * *"
     }
