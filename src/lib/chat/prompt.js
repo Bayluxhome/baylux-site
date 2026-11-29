@@ -159,6 +159,7 @@ export const TOOLS = [
         radius_m: { type: "integer" },
         near_sea: { type: "boolean" },
         condition: { type: "string", enum: ["black_frame", "white_frame", "green_frame", "renovated"], description: "Состояние, как в search_listings" },
+        verified_only: { type: "boolean", description: "true, если клиент искал только проверенные (verified_only в search_listings): подписка пришлёт только объявления с отметкой «Проверено Baylux»" },
         collection_url: { type: "string", description: "Ссылка на подборку /c/..., если create_collection уже вызывался" },
       },
     },

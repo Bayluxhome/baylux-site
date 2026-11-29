@@ -4,6 +4,7 @@ import { slugify } from "@/data/sheet";
 import { SITE_URL, channelForCity } from "@/config";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { rowTier } from "@/lib/tier";
+import { roomsPlus, isFlatType } from "@/lib/rooms";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 export const CH_BATUMI = process.env.TELEGRAM_CHANNEL || "";
@@ -39,7 +40,7 @@ export async function postToChannel(row, channel) {
   if (rowTier(row) < 3) return [];
   const per = row.per ? " " + row.per : "";
   const bits = [`📐 ${row.area || 0} м²`];
-  if (row.rooms) bits.push(`🛏 ${row.rooms} комн.`);
+  if (row.rooms) bits.push(isFlatType(row.type) ? `🛏 ${roomsPlus(row.rooms)}` : `🛏 ${row.rooms} комн.`); // квартиры: 1+1 / 2+1, как в запросе
   if (row.floor && row.floor !== "—") bits.push(`🏢 этаж ${esc(row.floor)}`);
   // Удобства в посте (T-20261128-07 п. 4): первые шесть из объявления.
   const amen = (Array.isArray(row.amenities) ? row.amenities : String(row.amenities || "").split(",")).map((x) => String(x).trim()).filter(Boolean).slice(0, 6).join(", ");

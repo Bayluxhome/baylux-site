@@ -167,6 +167,8 @@ export async function runSearch(input, ctx) {
   if (!normCondition(input.condition)) { const cq = detectCondition(ctx.userText); if (cq) { input = { ...input, condition: cq }; ctx.flags?.push("condition:from_text"); } }
   // «Только проверенные»: модель не передала verified_only, а клиент в ЭТОМ сообщении прямо попросил проверенные (T-20261129-13).
   if (input.verified_only !== true && input.verified_only !== "true" && VERIFIED_WORDS.test(String(ctx.userText || ""))) { input = { ...input, verified_only: true }; ctx.flags?.push("verified:from_text"); }
+  // Последний поиск в этом ответе был «только проверенные»? Подписка из него получит то же условие (runTool, telegram_subscribe).
+  ctx.verifiedOnly = input.verified_only === true || input.verified_only === "true";
   let nearPoint = null;
   const nearText = String(input.near || "").trim().slice(0, 120);
   if (nearText && !findLandmark(nearText) && !findComplex(nearText)) {
@@ -195,7 +197,7 @@ export async function runSearch(input, ctx) {
     if (ctx.test) res.subscribe_button = true;
     else {
       const zn = districtByKey(res.district.key);
-      const sub = await createSubscription(supa, { city: "Батуми", deal: input.deal, type: input.type, rooms: input.rooms, budget_min: input.budget_min, budget_max: input.budget_max, currency: input.currency, condition: input.condition, district: zn ? zn.ru : res.district.name }, ctx).catch(() => null);
+      const sub = await createSubscription(supa, { city: "Батуми", deal: input.deal, type: input.type, rooms: input.rooms, budget_min: input.budget_min, budget_max: input.budget_max, currency: input.currency, condition: input.condition, verified_only: ctx.verifiedOnly === true, district: zn ? zn.ru : res.district.name }, ctx).catch(() => null);
       if (sub && sub.ok) { res.subscribe_button = true; ctx.flags?.push("sub:auto_district"); }
     }
   }
@@ -361,7 +363,12 @@ export async function runTool(name, input, ctx) {
     if (name === "search_new_buildings") return await runNewBuildings(input || {}, ctx);
     if (name === "create_collection") return await runCollection(input || {}, ctx);
     if (name === "create_lead") return await runLead(input || {}, ctx);
-    if (name === "telegram_subscribe") return await createSubscription(supa, input || {}, ctx);
+    if (name === "telegram_subscribe") {
+      // «Только проверенные»: условие из параметра модели, из поиска в этом же ответе или из слов клиента в этом сообщении.
+      const si = { ...(input || {}) };
+      if (si.verified_only !== true && si.verified_only !== "true" && si.verified_only !== false && (ctx.verifiedOnly === true || VERIFIED_WORDS.test(String(ctx.userText || "")))) { si.verified_only = true; ctx.flags?.push("sub:verified_carried"); }
+      return await createSubscription(supa, si, ctx);
+    }
     if (name === "owner_listing_draft") return runOwnerDraft(input || {}, ctx);
     return { ok: false, error: "unknown_tool" };
   } catch (e) {

@@ -59,6 +59,7 @@ export default async function EditListingPage({ params }) {
       ownerEmailC: r.owner_contact_email || "",
       internalNo: r.internal_no || "",
     },
+    condition: r.condition || "", // состояние: чёрный / белый / зелёный каркас, с ремонтом (T-20261129-11)
     amenities: typeof r.amenities === "string" && r.amenities ? r.amenities.split(",").map((s) => s.trim()).filter(Boolean) : [],
     geo: r.lat && r.lng ? { lat: Number(r.lat), lng: Number(r.lng) } : null,
     photos: Array.isArray(r.photos) ? r.photos : [],

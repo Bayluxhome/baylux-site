@@ -23,7 +23,7 @@ function loadHist() {
     if (!j || !Array.isArray(j.msgs) || !j.ts || Date.now() - j.ts > HIST_TTL) { localStorage.removeItem(HIST_KEY); return null; }
     const msgs = j.msgs
       .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(typeof m.sub === "string" && SUB_RE.test(m.sub) ? { sub: m.sub } : {}) }))
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000), ...(typeof m.sub === "string" && SUB_RE.test(m.sub) ? { sub: m.sub, ...(m.subOn ? { subOn: true } : {}) } : {}) }))
       .slice(-60);
     return { id: /^[A-Za-z0-9_-]{8,64}$/.test(String(j.id || "")) ? String(j.id) : "", msgs };
   } catch { return null; }
@@ -114,6 +114,56 @@ export default function ChatWidget({ enabled = false }) {
   useEffect(() => { if (!loaded.current) return; try { sessionStorage.setItem("bxChatOpen", open ? "1" : "0"); } catch { /* нет sessionStorage */ } }, [open]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs, busy, open]);
 
+  // ── Подписка в Telegram: та же подсказка про «Старт» и тот же статус, что в чате на главной (TatiHome) ──
+  // После нажатия кнопки ждём, пока человек нажмёт «Старт» в боте: /api/tati/sub-status раз в 3 с, не дольше 10 минут.
+  const subWatch = useRef(null);
+  const tr = useRef(null);
+  tr.current = (k) => (typeof ctx.t === "function" ? ctx.t(k) : k);
+  const subStop = () => { const w = subWatch.current; if (w) { clearInterval(w.timer); subWatch.current = null; } };
+  const subTick = async (w) => {
+    if (subWatch.current !== w || w.busy) return false;
+    if (Date.now() > w.until) { subStop(); return false; }
+    w.busy = true;
+    let on = false;
+    try { const j = await fetch("/api/tati/sub-status?t=" + encodeURIComponent(w.token), { cache: "no-store" }).then((r) => r.json()); on = !!(j && j.ok && j.active); } catch { on = false; }
+    w.busy = false;
+    if (on && subWatch.current === w) {
+      subStop();
+      setMsgs((m) => [...m.map((x) => (x.sub === w.url ? { ...x, subOn: true } : x)), { role: "assistant", content: tr.current("th_sub_on") }]);
+    }
+    return on;
+  };
+  const subWatchStart = (url) => {
+    const token = String(url).split("start=s_")[1] || "";
+    if (!token) return;
+    subStop();
+    const w = { url, token, until: Date.now() + 10 * 60e3, warned: false, away: false, busy: false, timer: 0 };
+    w.timer = setInterval(() => { if (document.hidden) { w.away = true; return; } subTick(w); }, 3000);
+    subWatch.current = w;
+  };
+  const subFns = useRef(null);
+  subFns.current = { subTick, subStop };
+  useEffect(() => {
+    // Вернулся из Telegram: несколько быстрых проверок; подтверждения нет = один раз подсказываем нажать «Старт».
+    const back = async () => {
+      const w = subWatch.current;
+      if (!w || document.hidden) { if (w) w.away = true; return; }
+      if (!w.away) return;
+      w.away = false;
+      for (const ms of [0, 1500, 2500, 3000]) {
+        if (ms) await new Promise((r) => setTimeout(r, ms));
+        if (subWatch.current !== w || document.hidden) return;
+        if (await subFns.current.subTick(w)) return;
+      }
+      if (subWatch.current === w && !w.warned) { w.warned = true; setMsgs((m) => [...m, { role: "assistant", content: tr.current("th_sub_wait") }]); }
+    };
+    const blur = () => { if (subWatch.current) subWatch.current.away = true; }; // Telegram открылся отдельным приложением
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    window.addEventListener("blur", blur);
+    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); window.removeEventListener("blur", blur); subFns.current.subStop(); };
+  }, []);
+
   if (!show || hidden) return null;
 
   function fresh() {
@@ -172,12 +222,14 @@ export default function ChatWidget({ enabled = false }) {
           <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "85%", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.45, padding: "8px 11px", borderRadius: 12,
             background: m.role === "user" ? "var(--navy)" : "#fff", color: m.role === "user" ? "#fff" : "var(--ink)", border: m.role === "user" ? 0 : "1px solid var(--line)" }}>
             {m.role === "user" ? m.content : <Reply text={m.content} />}
-            {m.sub && (
+            {m.sub && (m.subOn ? (
+              <div style={{ marginTop: 8, fontSize: 13, fontWeight: 600, color: "#167C3D" }}>{tr.current("th_sub_on")}</div>
+            ) : (
               <div style={{ marginTop: 8 }}>
-                <a href={m.sub} target="_blank" rel="noopener" style={{ display: "inline-block", background: "var(--navy)", color: "#fff", border: "1.5px solid var(--gold)", borderRadius: 10, padding: "8px 12px", fontWeight: 600, fontSize: 13, textDecoration: "none" }}>✈️ {t.sub}</a>
-                <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.35, color: "var(--ink-soft)" }}>{t.subNote}</div>
+                <a href={m.sub} target="_blank" rel="noopener" onClick={() => subWatchStart(m.sub)} style={{ display: "inline-block", background: "var(--navy)", color: "#fff", border: "1.5px solid var(--gold)", borderRadius: 10, padding: "8px 12px", fontWeight: 600, fontSize: 13, textDecoration: "none" }}>✈️ {t.sub}</a>
+                <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.35, color: "var(--ink-soft)" }}>{typeof ctx.t === "function" ? ctx.t("th_sub_note") : t.subNote}</div>
               </div>
-            )}
+            ))}
           </div>
         ))}
         {busy && <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>{t.wait}</div>}

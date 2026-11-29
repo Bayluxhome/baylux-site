@@ -10,6 +10,7 @@
 // item / items = { card, unit }: данные карточек для каналов без HTML (уведомления в приложение, api/cron/sub-push).
 import { searchUnits } from "./search.js";
 import { subKeyboard } from "./subscribe.js";
+import { titlePlus } from "../rooms.js";
 
 export const DAILY_MAX = 3;
 const DAY = 864e5, GE = 4 * 3600e3; // Грузия UTC+4, без перехода на летнее время
@@ -26,7 +27,7 @@ const T = (lang) => TXT[lang] || TXT.ru;
 
 function cardLine(c, u) {
   const am = (Array.isArray(u?.amenities) ? u.amenities : []).slice(0, 6).join(", ");
-  return [`<b>${esc(c.title)}</b> · ${esc(c.price)}`, esc([c.address, c.city, c.distance].filter(Boolean).join(", ")), am ? esc(am) : ""].filter(Boolean).join("\n");
+  return [`<b>${esc(titlePlus(c.title))}</b> · ${esc(c.price)}`, esc([c.address, c.city, c.distance].filter(Boolean).join(", ")), am ? esc(am) : ""].filter(Boolean).join("\n");
 }
 
 /** Новые подходящие объявления для подписки: [{ card, unit }], не больше 5 за раз. */

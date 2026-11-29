@@ -12,6 +12,7 @@ import { randomBytes } from "crypto";
 import { searchUnits } from "./search.js";
 import { AREA_RE } from "../geo/area.js";
 import { condName } from "../condition.js";
+import { titlePlus } from "../rooms.js";
 
 // Бот сайта — тот же, что TELEGRAM_BOT_TOKEN и вебхук /api/tg (вход на сайт: /api/tg-login-init).
 export const BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || "baylux_leads_bot").replace(/^@/, "");
@@ -20,7 +21,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const LINK_TTL_DAYS = 30; // неактивированная ссылка живёт 30 дней
 
 const LANGS = ["ru", "en", "ka"];
-const QUERY_KEYS = ["city", "deal", "type", "rooms", "budget_min", "budget_max", "currency", "district", "near", "radius_m", "near_sea", "area_min", "area_max", "price_per_m2_min", "price_per_m2_max", "sort", "area", "condition"];
+const QUERY_KEYS = ["city", "deal", "type", "rooms", "budget_min", "budget_max", "currency", "district", "near", "radius_m", "near_sea", "area_min", "area_max", "price_per_m2_min", "price_per_m2_max", "sort", "area", "condition", "verified_only"];
 
 export function newSubToken() { return randomBytes(9).toString("base64url"); }
 export function deepLink(token) { return `https://t.me/${BOT_USERNAME}?start=${START_PREFIX}${token}`; }
@@ -33,6 +34,8 @@ export function cleanQuery(input) {
     if (v === undefined || v === null || v === "") continue;
     // область с карты (T-20261129-08): строка «широта,долгота;…», длиннее обычных значений
     if (k === "area") { const s = String(v); if (s.length <= 2000 && AREA_RE.test(s)) q.area = s; continue; }
+    // «только проверенные Baylux» (T-20261129-13): храним только true, поиск подписки берёт его как verified_only
+    if (k === "verified_only") { if (v === true || v === "true") q.verified_only = true; continue; }
     if (typeof v === "number" || typeof v === "boolean") q[k] = v;
     else q[k] = String(v).slice(0, 80);
   }
@@ -118,7 +121,7 @@ export function firstSelectionText(sub, units, { siteUrl, rate } = {}) {
     lines.push(`<b>${esc(t.now)}</b>`);
     res.items.forEach((c, i) => {
       const where = [c.address, c.city].filter(Boolean).join(", ");
-      lines.push(`${i + 1}. ${esc(c.title)} · ${esc(c.price)}${where ? ` · ${esc(where)}` : ""}\n${siteUrl}${c.url}`);
+      lines.push(`${i + 1}. ${esc(titlePlus(c.title))} · ${esc(c.price)}${where ? ` · ${esc(where)}` : ""}\n${siteUrl}${c.url}`);
     });
   } else lines.push(esc(t.none_now));
   if (sub.collection_token) lines.push("", `${esc(t.coll)} ${siteUrl}/c/${sub.collection_token}`);
@@ -186,7 +189,7 @@ const MT = {
     foreign: "Это не ваша подписка.", done: "Готово",
     list: "Ваши подписки на подборки:", none: "Активных подписок нет. Оставьте запрос Tati на сайте bayluxhome.com и нажмите «Получать подборки в Telegram».",
     st_on: "работает", st_pause: (d) => `пауза до ${d}`, st_off: "остановлена",
-    deal: { rent: "Аренда", sale: "Покупка", daily: "Посуточно" }, upto: "до", from: "от", rooms: "комн.", studio: "студия", near: "рядом:", any: "Любой запрос", area: "область на карте" },
+    deal: { rent: "Аренда", sale: "Покупка", daily: "Посуточно" }, upto: "до", from: "от", rooms: "комн.", studio: "студия", near: "рядом:", any: "Любой запрос", area: "область на карте", more: "и больше", verified: "только проверенные" },
   en: { pause: "⏸ Pause for 2 weeks", stop: "✅ Found a flat, stop", change: "Change request", resume: "▶️ Resume",
     paused: (d) => `Paused until ${d}. I will not write about this request and will continue afterwards. Resume earlier: /podpiski`,
     stopped: "Congratulations! This subscription is stopped, no more messages for it. The bot and the channel stay with you. You can leave a new request to Tati on bayluxhome.com",
@@ -195,7 +198,7 @@ const MT = {
     foreign: "This is not your subscription.", done: "Done",
     list: "Your selection subscriptions:", none: "No active subscriptions. Leave a request to Tati on bayluxhome.com and tap “Get selections in Telegram”.",
     st_on: "active", st_pause: (d) => `paused until ${d}`, st_off: "stopped",
-    deal: { rent: "Rent", sale: "Purchase", daily: "Daily rent" }, upto: "up to", from: "from", rooms: "rooms", studio: "studio", near: "near:", any: "Any request", area: "map area" },
+    deal: { rent: "Rent", sale: "Purchase", daily: "Daily rent" }, upto: "up to", from: "from", rooms: "rooms", studio: "studio", near: "near:", any: "Any request", area: "map area", more: "and more", verified: "verified only" },
   ka: { pause: "⏸ პაუზა 2 კვირით", stop: "✅ ბინა ვიპოვე, გაჩერება", change: "მოთხოვნის შეცვლა", resume: "▶️ განახლება",
     paused: (d) => `პაუზა ${d}-მდე. ამ მოთხოვნით არ მოგწერთ, შემდეგ გავაგრძელებ. უფრო ადრე განახლება: /podpiski`,
     stopped: "გილოცავთ! ეს გამოწერა გაჩერებულია, შეტყობინებები აღარ მოვა. ბოტი და არხი თქვენთან რჩება. ახალი მოთხოვნა შეგიძლიათ დაუტოვოთ Tati-ს საიტზე bayluxhome.com",
@@ -204,7 +207,7 @@ const MT = {
     foreign: "ეს თქვენი გამოწერა არ არის.", done: "მზადაა",
     list: "თქვენი გამოწერები:", none: "აქტიური გამოწერა არ გაქვთ. დაუტოვეთ მოთხოვნა Tati-ს საიტზე bayluxhome.com და დააჭირეთ ღილაკს „შერჩევების მიღება Telegram-ში“.",
     st_on: "მუშაობს", st_pause: (d) => `პაუზა ${d}-მდე`, st_off: "გაჩერებულია",
-    deal: { rent: "ქირავდება", sale: "ყიდვა", daily: "დღიურად" }, upto: "მდე:", from: "დან:", rooms: "ოთახი", studio: "სტუდიო", near: "ახლოს:", any: "ნებისმიერი მოთხოვნა", area: "არეალი რუკაზე" },
+    deal: { rent: "ქირავდება", sale: "ყიდვა", daily: "დღიურად" }, upto: "მდე:", from: "დან:", rooms: "ოთახი", studio: "სტუდიო", near: "ახლოს:", any: "ნებისმიერი მოთხოვნა", area: "არეალი რუკაზე", more: "და მეტი", verified: "მხოლოდ შემოწმებული" },
 };
 const M = (lang) => MT[LANGS.includes(lang) ? lang : "ru"];
 const fmtDay = (d) => { const x = new Date(new Date(d).getTime() + 4 * 3600e3); return `${String(x.getUTCDate()).padStart(2, "0")}.${String(x.getUTCMonth() + 1).padStart(2, "0")}.${x.getUTCFullYear()}`; };
@@ -217,14 +220,23 @@ export function subKeyboard(subId, lang, siteUrl) {
   if (siteUrl) rows.push([{ text: t.change, url: `${siteUrl}/${LANGS.includes(lang) && lang !== "ru" ? lang : ""}` }]);
   return { inline_keyboard: rows };
 }
-/** Запрос подписки одной строкой: «Аренда · Батуми · Старый город · до $800 · 2 комн.» */
+/** Запрос подписки одной строкой: «Аренда · Батуми · Старый город · 2+1 · до $800 · только проверенные» */
 export function subLabel(query, lang) {
   const t = M(lang), q = query || {};
   const cur = String(q.currency || "").toUpperCase() === "GEL" ? "₾" : "$";
   const parts = [t.deal[q.deal] || "", q.city || "", q.district || "", q.area ? t.area : "", q.near ? `${t.near} ${q.near}` : "", condName(LANGS.includes(lang) ? lang : "ru", q.condition),
-    q.rooms != null && q.rooms !== "" ? (Number(q.rooms) === 0 ? t.studio : `${q.rooms} ${t.rooms}`) : "",
-    q.budget_min ? `${t.from} ${cur}${q.budget_min}` : "", q.budget_max ? `${t.upto} ${cur}${q.budget_max}` : ""].filter(Boolean);
+    roomsPart(q, t),
+    q.budget_min ? `${t.from} ${cur}${q.budget_min}` : "", q.budget_max ? `${t.upto} ${cur}${q.budget_max}` : "", q.verified_only === true ? t.verified : ""].filter(Boolean);
   return parts.join(" · ") || t.any;
+}
+
+// Комнаты как в запросе: 1+1 / 2+1 / студия (rooms=N на сайте = N спален + гостиная; 4 = «4+1 и больше»).
+function roomsPart(q, t) {
+  if (q.rooms == null || q.rooms === "") return q.type === "studio" ? t.studio : "";
+  const r = parseInt(q.rooms, 10);
+  if (!Number.isFinite(r) || r < 0) return "";
+  if (r === 0 || q.type === "studio") return t.studio;
+  return r >= 4 ? `4+1 ${t.more}` : `${r}+1`;
 }
 
 /** Нажатие кнопки sp / ss / sr. true — обработано здесь. deps: { db, tg(method, body), now? } */
