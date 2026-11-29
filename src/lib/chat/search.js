@@ -11,6 +11,7 @@ import { findLandmark, distanceM } from "../../data/landmarks.js";
 import { findDistrict, inPolygon, distToPolygonM } from "../../data/districts.js";
 import { parseArea } from "../geo/area.js";
 import { verifiedDays } from "../verified.js";
+import { COND_NEAREST, condName, normCondition } from "../condition.js";
 
 // ── Поиск «возле ориентира» (T-20261128-08) ──
 // Точка объявления: своя, иначе точка дома. Нет координат → в поиске по расстоянию не участвует.
@@ -317,6 +318,7 @@ export function toCard(u, rate, lang = "ru") {
     complex: u.complex || u.building?.complex || "",
     floor: u.floor && u.floor !== "—" ? String(u.floor) : "",
     new_building: isNew(u),
+    ...(u.condition ? { condition: condName(lg, u.condition) } : {}), // состояние: чёрный/белый/зелёный каркас, с ремонтом
     sea: seaScore(u) > 0,
     ...(verifiedDays(u) != null ? { verified: true } : {}), // «Проверено Baylux»: актуальность подтверждена не позднее 14 дней назад
     url: `/property/${u.slug}`,
@@ -336,10 +338,11 @@ const CAT_TYPES = new Set(["apartment", "house", "commercial", "office", "land",
 // Ссылка на каталог с теми фильтрами, которые каталог умеет (deal, city, cat/new, rooms, pmin/pmax, amin/amax).
 // Цена за м² (T-20261129-07): каталог понимает ppm_min / ppm_max и сортировку ppm_asc (для продажи и «Все»).
 // Фильтра этажа, района и «у моря» в каталоге нет: тогда ссылка шире выдачи (exact=false).
-function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, ppmMin, ppmMax, sort }) {
+function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, ppmMin, ppmMax, sort, cond }) {
   const p = new URLSearchParams();
   let exact = true;
   if (deal) p.set("deal", deal);
+  if (cond) p.set("cond", cond); // фильтр «Состояние» каталога (T-20261129-11)
   if (city) p.set("city", city);
   if (type === "new") p.set("new", "1");
   else if (type === "studio") p.set("rooms", "0");
@@ -370,6 +373,8 @@ function filterUnits(units, q, rate) {
   const { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, a } = q;
   let list = Array.isArray(units) ? units : [];
   if (deal) list = list.filter((u) => u.deal === deal);
+  // Состояние (T-20261129-11): фильтр СТРОГИЙ и при поиске шире не снимается. Объявление без отметки состояния не подходит.
+  if (q.cond) list = list.filter((u) => u.condition === q.cond);
   // Поиск по расстоянию от ориентира: только объявления с координатами, не дальше радиуса.
   // Объявление с «общей» (заведомо условной) точкой по расстоянию не ищем вовсе: его место на карте неизвестно.
   if (q.nearPt && !(q.zone && !Number.isFinite(q.nearR))) list = list.filter((u) => { if (u.geo && u.geo.why === "shared") return false; const d = q.distOf(u); return d != null && d <= (q.nearR || Infinity); });
@@ -570,11 +575,12 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     return d;
   };
   const nearSea = a.near_sea === true || a.near_sea === "true";
+  const cond = normCondition(a.condition);
   const ppmMax = Number(a.price_per_m2_max) || 0, ppmMin = Number(a.price_per_m2_min) || 0;
   const byPpm = (ppmMax > 0 || ppmMin > 0) && sortArg !== "price_asc" && sortArg !== "price_desc" || sortArg === "ppm_asc";
   const sort = SORTS.has(sortArg) ? sortArg : (byPpm ? "ppm_asc" : "");
 
-  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, ppmMin, ppmMax, poly: parseArea(a.area), a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
+  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, cond, ppmMin, ppmMax, poly: parseArea(a.area), a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
   let { list, relaxed } = filterUnits(units, q0, rate);
   const exactTotal = list.length;
   let used = q0;
@@ -616,7 +622,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     String(y.created_at || "").localeCompare(String(x.created_at || "")));
 
   const linkCity = used.cities.length === 1 ? used.cities[0] : (used.cities.includes(city) && SUBURBS.has(city) && used.cities.length > 1 ? used.cities.find((c) => !SUBURBS.has(c)) || city : city);
-  const link = catalogLink({ deal, city: linkCity, type: used.type === "office" ? "commercial" : used.type, rooms: used.rooms, a: used.a, bmin: used.bmin, bmax: used.bmax, ppm: byPpm && (used.ppmMin || used.ppmMax), ppmMin: used.ppmMin, ppmMax: used.ppmMax, sort });
+  const link = catalogLink({ deal, city: linkCity, type: used.type === "office" ? "commercial" : used.type, rooms: used.rooms, a: used.a, bmin: used.bmin, bmax: used.bmax, ppm: byPpm && (used.ppmMin || used.ppmMax), ppmMin: used.ppmMin, ppmMax: used.ppmMax, sort, cond });
   const items = ranked.slice(0, limit).map((u) => {
     const c = toCard(u, rate, lang);
     const s = fst.get(u);
@@ -699,6 +705,29 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     if (over) {
       res.over_budget = over;
       res.note = "В бюджете клиента под эти условия ничего нет. Есть варианты дороже: " + over.count + ", от " + over.from + ". НЕ показывай их и не ищи с бюджетом выше без согласия клиента. Скажи честно «до этой суммы сейчас нет» и спроси: «есть от " + over.from + ", показать?». Только после «да» клиента повтори поиск с новым budget_max.";
+    }
+  }
+  // Состояние: выдача только с этой отметкой. Точно под запрос пусто → отдельно считаем ближайшее состояние
+  // (при тех же остальных условиях, без поиска шире): Tati предлагает его отдельной строкой с пометкой.
+  if (cond) {
+    const lg = langOf(lang), nm = condName("ru", cond);
+    res.condition = { key: cond, name: condName(lg, cond), exact_total: exactTotal };
+    if (exactTotal) res.condition_note = "Все варианты в выдаче в состоянии «" + nm + "» (поле condition у карточки). Объявлений с другим состоянием и без отметки состояния в выдаче нет.";
+    else {
+      let alt = null;
+      for (const c2 of COND_NEAREST[cond] || []) {
+        const r = filterUnits(units, { ...q0, a: { ...q0.a }, cond: c2 }, rate).list;
+        if (!r.length) continue;
+        const top = [...r].sort((x, y) => (tierOf(y) - tierOf(x)) || ((priceUsd(x, rate) || Infinity) - (priceUsd(y, rate) || Infinity))).slice(0, 3);
+        alt = { key: c2, name: condName(lg, c2), total: r.length, items: top.map((u) => toCard(u, rate, lang)) };
+        break;
+      }
+      if (alt) res.condition.nearest = alt;
+      res.condition_note = "Точно под запрос в состоянии «" + nm + "» сейчас НЕТ (exact_total=0). Скажи это честно первой фразой."
+        + (list.length ? " В items варианты в том же состоянии «" + nm + "», но с ослабленными условиями из widened: скажи, что ослаблено." : " Варианты с другим состоянием или без отметки состояния как найденные НЕ показывай.")
+        + (alt ? " Ближайшее по состоянию: «" + condName("ru", alt.key) + "», их " + alt.total + " (condition.nearest.items). Предложи их ОТДЕЛЬНОЙ строкой с пометкой, например: «Ближайшее: " + condName("ru", alt.key) + "» и дальше варианты из condition.nearest.items с ценой и ссылкой. Не смешивай их с основным списком и не называй запрошенным состоянием." : " В других состояниях под эти условия тоже ничего нет.")
+        + " Предложи подписку: «сообщить, как появится» (telegram_subscribe с теми же параметрами и condition).";
+      if (!list.length) res.note = (res.note ? res.note + " " : "") + res.condition_note;
     }
   }
   if (!list.length && STRICT_TYPES.has(type)) res.note = "Объектов этого типа (" + type + ") по такому запросу сейчас нет, даже при поиске шире. Квартиры вместо него НЕ предлагай как найденное. Скажи честно, что таких объектов сейчас нет, и предложи: оставить контакт (подберём вручную и сообщим, когда появятся) или посмотреть другой тип жилья.";

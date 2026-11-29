@@ -8,6 +8,7 @@ import { useLang } from "@/components/LangContext";
 import { typeLabel, cityLabel, translitAddress, formatDate } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
 import { verifiedDays } from "@/lib/verified";
+import { COND_ICON } from "@/lib/condition";
 
 // Русское склонение для бейджа дублей: 1 дубль / 2-4 дубля / 5+ дублей (en/ka — формы совпадают).
 function dupePluralKey(n) {
@@ -83,6 +84,8 @@ export default function PropertyCard({ unit, qs = "", onMap = false }) {
     { ic: <IcBed key="b" />, txt: firstSpec },
     ...(hasArea ? [{ ic: <IcArea key="a" />, txt: `${unit.area} ${sqm}` }] : []),
     ...(hasFloor ? [{ ic: <IcFloor key="f" />, txt: unit.floor }] : []),
+    // Состояние: чёрный / белый / зелёный каркас, с ремонтом (T-20261129-11)
+    ...(COND_ICON[unit.condition] ? [{ ic: <span key="c" aria-hidden="true">{COND_ICON[unit.condition]}</span>, txt: t("cond_" + unit.condition) }] : []),
   ];
   const fav = { slug: unit.slug, href: `/property/${unit.slug}`, title: `${ty}${unit.rooms ? `, ${unit.rooms} ${rs}` : ""}, ${unit.area} м²`, sub: `📍 ${district} · ${bname}`, price: unit.price, img: unit.img };
   const hasPoint = Number.isFinite(b.lat) && Number.isFinite(b.lng);

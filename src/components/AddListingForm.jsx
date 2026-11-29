@@ -9,6 +9,7 @@ import { GE_CITIES } from "@/data/data";
 const DEALS = ["sale", "rent", "daily"];
 const TYPES = ["Квартира", "Студия", "Дом", "Коммерция", "Офис", "Участок", "Гараж"];
 import { AMENITIES, AMEN_ICON } from "@/lib/amenities";
+import { CONDITIONS } from "@/lib/condition";
 // Города — из единого справочника (раньше здесь был свой список из 6 городов, и объявление
 // нельзя было разместить, например, в Кобулети, хотя в каталоге такой фильтр был).
 const CITIES = GE_CITIES.map((c) => c.name);
@@ -48,6 +49,9 @@ export default function AddListingForm({ initial, editId }) {
   const init = initial || {};
   const [f, setF] = useState({ country: "Грузия", city: "Батуми", deal: "sale", type: "Квартира", complex: "", address: "", price: "", currency: "USD", area: "", rooms: "", bathrooms: "", floor: "", year: "", about: "", contact: "", tg: "", noCommission: false, sellerType: "", ...(init.f || {}) });
   const [amenities, setAmenities] = useState(init.amenities || []);
+  // Состояние (T-20261129-11). При правке шлём его, только если страница передала прежнее значение или человек выбрал сам.
+  const [condition, setCondition] = useState(init.condition || "");
+  const [condTouched, setCondTouched] = useState(false);
   const [existingPhotos, setExistingPhotos] = useState(init.photos || []);
   const [files, setFiles] = useState([]);
   const [facadeFile, setFacadeFile] = useState(null);
@@ -183,7 +187,7 @@ export default function AddListingForm({ initial, editId }) {
         const j = await r.json();
         if (j.ok) facadeUrl = j.url;
       }
-      const payload = { ...f, contact: phone, amenities, lat: geo?.lat, lng: geo?.lng, photos, photo_hashes, lang, facade: facadeUrl };
+      const payload = { ...f, contact: phone, amenities, ...(!editId || condTouched || init.condition !== undefined ? { condition } : {}), lat: geo?.lat, lng: geo?.lng, photos, photo_hashes, lang, facade: facadeUrl };
       if (editId) payload.id = editId;
       if (showManage && editId && ownerSel) {
         const ou = ownerList.find((x) => ownerVal(x) === ownerSel);
@@ -280,6 +284,12 @@ export default function AddListingForm({ initial, editId }) {
       </label>
       <label>{t("af_year")}
         <input value={f.year} onChange={(e) => upd("year", e.target.value)} inputMode="numeric" placeholder="2021" />
+      </label>
+      <label>{t("af_cond")}
+        <select value={condition} onChange={(e) => { setCondition(e.target.value); setCondTouched(true); }}>
+          <option value="">{t("af_cond_none")}</option>
+          {CONDITIONS.map((k) => <option key={k} value={k}>{t("cond_" + k)}</option>)}
+        </select>
       </label>
       <label className="af-full">{t("af_about")}
         <textarea value={f.about} onChange={(e) => upd("about", e.target.value)} rows={3} placeholder={t("af_about_ph")} />

@@ -118,6 +118,7 @@ export default async function PropertyPage({ params, searchParams }) {
   specs.push([t("sp_floor"), u.floor]);
   if (u.year) specs.push([t("sp_year"), u.year]);
   specs.push([t("sp_district"), b.district], [t("sp_deal"), t("deal_" + u.deal)]);
+  if (u.condition) specs.push([t("f_cond"), t("cond_" + u.condition)]);
   if (u.complex) specs.push([t("sp_complex"), u.complex]);
   // Контакт продавца (из объявления): телефон и/или Telegram-ник
   const cleanPhone = (u.phone || (/^\+?\d[\d\s()\-]{6,}$/.test(u.contact || "") ? u.contact : "")).replace(/[^\d]/g, "");

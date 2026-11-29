@@ -1,4 +1,5 @@
 import { AMENITIES } from "@/lib/amenities";
+import { CONDITIONS, COND_NAME, detectCondition } from "@/lib/condition";
 import { supa } from "@/lib/supabase";
 import { slugify, cleanAddress } from "@/data/sheet";
 import { translateDescriptions, translateNames } from "@/lib/translate";
@@ -93,6 +94,7 @@ const T = {
     q_floor: "Этаж? Например: 10/22 (этаж/всего). Для дома/участка — поставьте «—».",
     q_year: "Год постройки? (число; или «Пропустить»)",
     q_about: "Краткое описание объекта.",
+    q_condition: "Состояние объекта?",
     amen_q: (sel) => `Удобства — нажимайте подходящие (отметятся ✅), затем «✔️ Готово».\nВыбрано: ${sel.length ? sel.join(", ") : "—"}`,
     amen_done: "✔️ Готово",
     q_no_commission: "Без комиссии с покупателя?", nc_yes: "✅ Без комиссии", nc_no: "С комиссией",
@@ -139,6 +141,7 @@ const T = {
     q_floor: "Floor? E.g.: 10/22 (floor/total). For a house/land — put “—”.",
     q_year: "Year built? (number; or “Skip”)",
     q_about: "Short description of the property.",
+    q_condition: "Condition of the property?",
     amen_q: (sel) => `Amenities — tap the ones that apply (marked ✅), then “✔️ Done”.\nSelected: ${sel.length ? sel.join(", ") : "—"}`,
     amen_done: "✔️ Done",
     q_no_commission: "No commission from the buyer?", nc_yes: "✅ No commission", nc_no: "With commission",
@@ -185,6 +188,7 @@ const T = {
     q_floor: "სართული? მაგ.: 10/22 (სართული/სულ). სახლის/მიწისთვის — დასვით „—“.",
     q_year: "აშენების წელი? (რიცხვი; ან „გამოტოვება“)",
     q_about: "ობიექტის მოკლე აღწერა.",
+    q_condition: "ობიექტის მდგომარეობა?",
     amen_q: (sel) => `კეთილმოწყობა — დააჭირეთ შესაბამისებს (მოინიშნება ✅), შემდეგ „✔️ მზადაა“.\nარჩეული: ${sel.length ? sel.join(", ") : "—"}`,
     amen_done: "✔️ მზადაა",
     q_no_commission: "მყიდველისგან საკომისიოს გარეშე?", nc_yes: "✅ უსაკომისიო", nc_no: "საკომისიოთი",
@@ -287,7 +291,7 @@ async function uploadPhoto(fileId) {
   return st ? st.url : null;
 }
 
-const STEP_ORDER = ["lang", "country", "city", "deal", "type", "complex", "address", "geo", "price", "currency", "area", "rooms", "bathrooms", "floor", "year", "about", "amenities", "no_commission", "photos", "facade", "contact", "tg"];
+const STEP_ORDER = ["lang", "country", "city", "deal", "type", "complex", "address", "geo", "price", "currency", "area", "rooms", "bathrooms", "floor", "year", "about", "condition", "amenities", "no_commission", "photos", "facade", "contact", "tg"];
 
 function mainMenu(lang) { return [[B(lang, "btn_add")], [B(lang, "btn_my"), B(lang, "btn_site")]]; }
 function showMenu(chat, lang, greetKey) { return send(chat, B(lang, greetKey || "menu_title"), mainMenu(lang)); }
@@ -299,6 +303,9 @@ async function showMyListings(chat, uid, lang) {
   return send(chat, B(lang, "my_title") + "\n\n" + lines + "\n\n" + B(lang, "my_tail") + SITE + "/my", mainMenu(lang));
 }
 
+// Состояние объекта (T-20261129-11): подписи кнопок на языке автора, в базу идёт значение из CONDITIONS.
+const COND_L = (lang) => { const m = COND_NAME[lang] || COND_NAME.ru; const o = {}; for (const c of CONDITIONS) o[c] = m[c].charAt(0).toUpperCase() + m[c].slice(1); return o; };
+const condFromText = (text) => { const s = String(text || "").trim().toLowerCase(); for (const lg of ["ru", "en", "ka"]) for (const c of CONDITIONS) if (COND_NAME[lg][c] === s) return c; return detectCondition(s); };
 const chunk2 = (arr) => { const r = []; for (let i = 0; i < arr.length; i += 2) r.push(arr.slice(i, i + 2)); return r; };
 
 function langKeyboard() { return [["🇬🇪 ქართული"], ["🇷🇺 Русский"], ["🇬🇧 English"]]; }
@@ -316,6 +323,7 @@ async function ask(chat, step, lang) {
   else if (step === "complex" || step === "bathrooms" || step === "year" || step === "tg" || step === "facade") kb = [[B(lang, "skip")]];
   else if (step === "currency") kb = [[B(lang, "cur_usd"), B(lang, "cur_gel")]];
   else if (step === "no_commission") kb = [[B(lang, "nc_yes"), B(lang, "nc_no")]];
+  else if (step === "condition") kb = [...chunk2(CONDITIONS.map((c) => COND_L(lang)[c])), [B(lang, "skip")]];
   const qKey = step === "no_commission" ? "q_no_commission" : "q_" + step;
   kb.push(nav);
   return send(chat, B(lang, qKey), kb);
@@ -360,6 +368,7 @@ async function finalizeListing(chat, uid, data, author) {
     deal: data.deal, type: data.type, rooms: data.rooms || 0, area: data.area || 0,
     bathrooms: data.bathrooms || null, floor: data.floor || "—", year: data.year || null,
     complex: data.complex || "", amenities: (data.amenities || []).join(", "), no_commission: !!data.no_commission,
+    condition: CONDITIONS.includes(data.condition) ? data.condition : detectCondition([data.address, data.complex, data.about].filter(Boolean).join(" ")),
     price: priceStr, currency, price_num: data.priceNum || null,
     per: data.deal === "rent" ? "в месяц" : data.deal === "daily" ? "в сутки" : "",
     about: data.about || "", photos: data.photos || [], facade_photo: data.facade || null,
@@ -644,7 +653,8 @@ async function onMessage(msg) {
     case "bathrooms": { if (!isSkip(text)) data.bathrooms = parseInt(text, 10) || null; await saveDraft(uid, "floor", data); return ask(chat, "floor", lang); }
     case "floor": { data.floor = text; await saveDraft(uid, "year", data); return ask(chat, "year", lang); }
     case "year": { if (!isSkip(text)) data.year = parseInt(text, 10) || null; await saveDraft(uid, "about", data); return ask(chat, "about", lang); }
-    case "about": { data.about = text; await saveDraft(uid, "amenities", data); return askAmenities(chat, data, lang); }
+    case "about": { data.about = text; await saveDraft(uid, "condition", data); return ask(chat, "condition", lang); }
+    case "condition": { data.condition = isSkip(text) ? null : condFromText(text); await saveDraft(uid, "amenities", data); return askAmenities(chat, data, lang); }
     case "amenities": {
       if (isDoneAmen(text)) { await saveDraft(uid, "no_commission", data); return ask(chat, "no_commission", lang); }
       if (isSkip(text)) { data.amenities = []; await saveDraft(uid, "no_commission", data); return ask(chat, "no_commission", lang); }

@@ -4,6 +4,7 @@
 //   create_lead       — заявка тем же путём, что /api/lead: запись в leads → deliverLead (Telegram).
 //   telegram_subscribe — подписка на подборки в Telegram (lib/chat/subscribe.js), кнопка с deep link в виджете.
 import { canonAmenity } from "@/lib/amenities";
+import { normCondition, detectCondition } from "@/lib/condition";
 import { supa, fetchAll } from "@/lib/supabase";
 import { getUnitsForSearch, invalidateBuildingsIfBad } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
@@ -159,6 +160,8 @@ export async function runSearch(input, ctx) {
   }
   // Ориентир: из параметра near; если модель его не передала, а клиент написал «возле стадиона», берём из сообщения.
   if (!String(input.near || "").trim() && NEAR_WORDS.test(String(ctx.userText || "")) && findLandmark(ctx.userText)) input = { ...input, near: findLandmark(ctx.userText).ru };
+  // Состояние: модель не передала condition, а клиент в ЭТОМ сообщении написал «чёрный каркас» / «с ремонтом» → берём из сообщения.
+  if (!normCondition(input.condition)) { const cq = detectCondition(ctx.userText); if (cq) { input = { ...input, condition: cq }; ctx.flags?.push("condition:from_text"); } }
   let nearPoint = null;
   const nearText = String(input.near || "").trim().slice(0, 120);
   if (nearText && !findLandmark(nearText)) {
@@ -178,13 +181,16 @@ export async function runSearch(input, ctx) {
     return { ...c, ...(seen && seen.has(slug) ? { shown_before: true } : {}), url: SITE_URL + c.url };
   });
   if (res.catalog_url) res.catalog_url = SITE_URL + res.catalog_url;
+  // Ближайшее состояние (condition.nearest): те же правила для ссылок, и эти объекты тоже можно класть в подборку.
+  const altCond = res.condition && res.condition.nearest;
+  if (altCond && Array.isArray(altCond.items)) { altCond.items = altCond.items.map((c) => ({ ...c, url: SITE_URL + c.url })); altCond.items.forEach((c) => ctx.shownIds.add(c.id)); }
   // В районе пусто (или нашлось только рядом): сразу готовим кнопку подписки на этот район и бюджет,
   // чтобы «Сообщить, как появится» было одним нажатием. В тестовом режиме в базу не пишем.
   if (res.district && res.district.in_district === 0 && !ctx.subscribeUrl && (await subscriptionsAvailable())) {
     if (ctx.test) res.subscribe_button = true;
     else {
       const zn = districtByKey(res.district.key);
-      const sub = await createSubscription(supa, { city: "Батуми", deal: input.deal, type: input.type, rooms: input.rooms, budget_min: input.budget_min, budget_max: input.budget_max, currency: input.currency, district: zn ? zn.ru : res.district.name }, ctx).catch(() => null);
+      const sub = await createSubscription(supa, { city: "Батуми", deal: input.deal, type: input.type, rooms: input.rooms, budget_min: input.budget_min, budget_max: input.budget_max, currency: input.currency, condition: input.condition, district: zn ? zn.ru : res.district.name }, ctx).catch(() => null);
       if (sub && sub.ok) { res.subscribe_button = true; ctx.flags?.push("sub:auto_district"); }
     }
   }
@@ -274,6 +280,7 @@ export function runOwnerDraft(input, ctx) {
     // Удобства приводим к общему списку (lib/amenities.js): тогда они работают в фильтре каталога и в поиске Tati.
     amenities: [...new Set((Array.isArray(input.amenities) ? input.amenities : []).map(canonAmenity).filter(Boolean))].slice(0, 18),
     description: String(input.description || "").trim().slice(0, 1500),
+    condition: normCondition(input.condition) || "", // состояние: каркас / с ремонтом (T-20261129-11)
   };
   return { ok: true, note: "Карточка объявления показана посетителю под твоим ответом. Коротко скажи: проверьте карточку, добавьте фото и подтвердите номер кнопкой под ней. Не говори, что объявление уже опубликовано. Телефон текстом не проси." };
 }

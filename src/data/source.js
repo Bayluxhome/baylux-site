@@ -8,6 +8,7 @@ import { unstable_cache } from "next/cache";
 import { assessCoords, CITY_CENTER } from "@/lib/geo";
 import { normDeal, normType } from "@/lib/classify";
 import { PHONE } from "@/config";
+import { CONDITIONS } from "@/lib/condition";
 import { rowTier, isParsedRow, parserMaxDays, isOwnUnit, verifiedAtRow } from "@/lib/tier";
 
 const KIND_COMPLEX = /жк|новострой|комплекс|complex/i;
@@ -142,6 +143,7 @@ function groupRows(rows) {
       complex: r.complex || "",
       amenities: typeof r.amenities === "string" && r.amenities ? r.amenities.split(",").map((s) => s.trim()).filter(Boolean) : (Array.isArray(r.amenities) ? r.amenities : []),
       noCommission: !!r.no_commission,
+      condition: CONDITIONS.includes(r.condition) ? r.condition : null, // состояние: каркас / с ремонтом (sql/050)
       managed: !!r.managed_by_baylux,
       currency: curU,
       priceNum: pNum,

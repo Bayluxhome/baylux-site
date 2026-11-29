@@ -15,6 +15,7 @@ import { typeLabel } from "@/lib/dict";
 import { compressImage } from "@/lib/imageCompress";
 import AppInstall from "@/components/AppInstall";
 import AppPush from "@/components/AppPush";
+import { liveSupported, createAudioCtx, startLive } from "@/lib/sttLive";
 
 const HIST_KEY = "bxChatHist";
 const DRAFT_KEY = "bxTatiDraft";
@@ -102,6 +103,9 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [busy, setBusy] = useState(false);
   const [mic, setMic] = useState("idle"); // idle | rec | wait
   const [hint, setHint] = useState("");
+  const [live, setLive] = useState(null);   // живая расшифровка: { fin, part }, пока идёт запись
+  const [vbar, setVbar] = useState(false);  // кнопки «Отправить / Стереть» после голоса
+  const [auto, setAuto] = useState(0);      // секунд до автоотправки распознанного (0 = нет)
   const [photos, setPhotos] = useState([]); // [{ file, url }]
   const [draft, setDraft] = useState(null);
   const [book, setBook] = useState(null);   // { cards, pick, name, phone, state }
@@ -121,6 +125,9 @@ export default function TatiHome({ count = 0, lab = false }) {
   const fileRef = useRef(null);
   const rec = useRef(null);
   const sttOn = useRef(null);
+  const liveOn = useRef(true);   // false после ответа сервера «живая расшифровка выключена»
+  const inputVal = useRef("");
+  const sendRef = useRef(null);
   const loginTimer = useRef(null);
   const loginToken = useRef("");
   const fullRef = useRef(false);
@@ -191,6 +198,16 @@ export default function TatiHome({ count = 0, lab = false }) {
   useEffect(() => () => { document.body.classList.remove("th-lock"); }, []);
   // Компьютер: после первого сообщения курсор сразу в нижнем поле, можно продолжать печатать.
   const talk = msgs.length > 0;
+  // Автоотправка распознанного голосом: отсчёт 3 с; любое касание поля ввода, «Стереть» или «Отправить» его снимают.
+  useEffect(() => {
+    if (!auto) return undefined;
+    const id = setTimeout(() => {
+      if (auto > 1) { setAuto(auto - 1); return; }
+      setAuto(0);
+      if (inputVal.current.trim()) sendRef.current?.(null, inputVal.current);
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [auto]);
   useEffect(() => {
     if (!talk || !loaded.current || isPhone()) return;
     inputRef.current?.focus({ preventScroll: true });
@@ -225,6 +242,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     const text = String(preset ?? input).trim();
     if (!text || busy) return;
     const voice = voiceNext.current; voiceNext.current = false;
+    setAuto(0); setVbar(false);
     const wantsMap = MAP_RE.test(text);
     if (wantsMap && text.length <= 40) {
       const lc = [...msgs].reverse().find((m) => m.cards && m.cards.length);
@@ -254,11 +272,16 @@ export default function TatiHome({ count = 0, lab = false }) {
   }
 
   // ── Голос ──
-  function putText(text, note) {
+  function putText(text, note, liveDone) {
     setInput((cur) => (cur ? cur + " " : "") + text);
     voiceNext.current = true;
     setHint(note);
-    inputRef.current?.focus();
+    setVbar(true);
+    // Живая расшифровка: текст уходит Tati сам через 3 с, если его не трогать (на телефоне клавиатуру не открываем).
+    if (liveDone) setAuto(3); else inputRef.current?.focus();
+  }
+  function clearVoice() {
+    setInput(""); voiceNext.current = false; setAuto(0); setVbar(false); setHint("");
   }
   function browserSpeech() {
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -275,8 +298,12 @@ export default function TatiHome({ count = 0, lab = false }) {
   }
   async function serverRecord() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setHint(t("th_mic_off")); return; }
+    // Живая расшифровка (Scribe Realtime): звуковой контекст создаём сразу по нажатию, токен берём параллельно с разрешением микрофона.
+    const ctx = liveOn.current && liveSupported() ? createAudioCtx() : null;
+    const tokenP = ctx ? fetch("/api/tati/stt-token", { method: "POST", cache: "no-store" }).then((r) => r.json()).then((j) => { if (j && j.error === "off") liveOn.current = false; return j && j.ok && j.token ? j : null; }).catch(() => null) : null;
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { setHint(t("th_mic_denied")); return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { try { ctx?.close(); } catch { /* закрыт */ } setHint(t("th_mic_denied")); return; }
+    let liveSess = null, liveDead = !ctx, liveText = "", stopReq = false;
     const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
     const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
     const chunks = [];
@@ -284,6 +311,10 @@ export default function TatiHome({ count = 0, lab = false }) {
     mr.onstop = async () => {
       stream.getTracks().forEach((tr) => tr.stop());
       clearTimeout(mr._cap); rec.current = null;
+      try { ctx?.close(); } catch { /* закрыт */ }
+      setLive(null);
+      // Живая расшифровка дала текст: обычное распознавание не нужно. Иначе откат: та же запись уходит в /api/tati/stt.
+      if (liveText) { setMic("idle"); putText(liveText, t("th_mic_check"), true); return; }
       const blob = new Blob(chunks, { type: mr.mimeType || type || "audio/webm" });
       if (blob.size < 800) { setMic("idle"); setHint(t("th_mic_fail")); return; }
       setMic("wait");
@@ -295,9 +326,20 @@ export default function TatiHome({ count = 0, lab = false }) {
       } catch { setHint(t("th_mic_fail")); }
       setMic("idle");
     };
-    rec.current = mr; setMic("rec"); setHint("");
+    const stopMr = () => { try { if (mr.state !== "inactive") mr.stop(); } catch { setMic("idle"); } };
+    rec.current = { stop() { stopReq = true; if (liveSess && !liveDead) liveSess.stop(); else stopMr(); } };
+    setMic("rec"); setHint("");
     mr.start();
-    mr._cap = setTimeout(() => { try { mr.stop(); } catch { /* уже остановлена */ } }, MAX_REC_MS);
+    if (ctx) {
+      setLive({ fin: "", part: "" });
+      liveSess = startLive({
+        stream, ctx, tokenP, lang,
+        onText: (fin, part) => setLive({ fin, part }),
+        onDone: (text) => { liveDead = true; liveText = text; stopMr(); },
+        onFail: () => { liveDead = true; setLive(null); if (stopReq) stopMr(); }, // запись продолжается, уйдёт в обычное распознавание
+      });
+    }
+    mr._cap = setTimeout(() => { try { rec.current?.stop?.(); } catch { /* уже остановлена */ } }, MAX_REC_MS);
   }
   function toggleMic() {
     if (mic === "wait") return;
@@ -364,7 +406,7 @@ export default function TatiHome({ count = 0, lab = false }) {
       const about = [draft.description, draft.term ? `${t("th_d_term")}: ${draft.term}` : "", draft.available_from ? `${t("th_d_from")}: ${draft.available_from}` : ""].filter(Boolean).join("\n");
       const payload = {
         deal: draft.deal, type: draft.type, city: draft.city, address: draft.address, price: String(draft.price), currency: draft.currency,
-        rooms: String(draft.rooms ?? ""), area: String(draft.area || ""), floor: draft.floor || "", about, amenities: draft.amenities || [],
+        rooms: String(draft.rooms ?? ""), area: String(draft.area || ""), floor: draft.floor || "", about, amenities: draft.amenities || [], condition: draft.condition || "",
         contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: "owner", ...(lab ? { isTest: true } : {}),
       };
       const r = await fetch("/api/add-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -402,7 +444,23 @@ export default function TatiHome({ count = 0, lab = false }) {
     } catch { setBook({ ...book, state: "err" }); }
   }
 
-  const micHint = hint || (mic === "rec" ? t("th_mic_on") : mic === "wait" ? t("th_mic_wait") : t("th_mic_idle"));
+  const micHint = hint || (mic === "rec" ? t(live ? "th_mic_live" : "th_mic_on") : mic === "wait" ? t("th_mic_wait") : t("th_mic_idle"));
+  inputVal.current = input;
+  sendRef.current = send;
+  // Строка под микрофоном: пока говорят, серым черновик и чёрным окончательный текст; после — «Отправить / Стереть».
+  const liveLine = (cls) => (live || (vbar && input.trim())) ? (
+    <div className={"th-live" + (cls ? " " + cls : "")} aria-live="polite">
+      {live ? (
+        <p className="th-live-tx">{live.fin && <b>{live.fin} </b>}{live.part && <span>{live.part}</span>}{!live.fin && !live.part && <span>…</span>}</p>
+      ) : (
+        <div className="th-live-acts">
+          {auto > 0 && <span className="th-live-auto">{t("th_live_auto").replace("{n}", String(auto))}</span>}
+          <button type="button" className="th-live-send" disabled={busy} onClick={() => send(null, input)}>{t("th_send")}</button>
+          <button type="button" className="th-live-clear" onClick={clearVoice}>{t("th_live_clear")}</button>
+        </div>
+      )}
+    </div>
+  ) : null;
   const dealLabel = draft ? t(draft.deal === "sale" ? "th_d_sale" : draft.deal === "daily" ? "th_d_daily" : "th_d_rent") : "";
   const fmtPrice = (d) => (d.currency === "GEL" ? "₾" : "$") + String(d.price).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (d.deal === "rent" ? t("ps_rent") : d.deal === "daily" ? t("ps_daily") : "");
   const examples = [t("th_eg1"), t("th_eg2"), t("th_eg3")];
@@ -418,7 +476,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   const composer = (inTalk) => (
     <form className="th-inputbar" onSubmit={send}>
       <label htmlFor="tati-input" className="th-sr">{t("th_input_label")}</label>
-      <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); if (!e.target.value) voiceNext.current = false; }} onFocus={inTalk ? openFull : undefined}
+      <input id="tati-input" ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); setAuto(0); if (!e.target.value) { voiceNext.current = false; setVbar(false); } }} onPointerDown={() => setAuto(0)} onKeyDown={(e) => { if (e.key !== "Enter") setAuto(0); }} onFocus={inTalk ? openFull : undefined}
         maxLength={1000} placeholder={inTalk ? t("th_ph_talk") : t("th_ph_" + mode)} autoComplete="off" enterKeyHint="send" />
       <button type="button" className="th-sq" aria-label={t("th_attach")} onClick={() => fileRef.current?.click()}><IcClip />{photos.length > 0 && <i>{photos.length}</i>}</button>
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
@@ -465,8 +523,9 @@ export default function TatiHome({ count = 0, lab = false }) {
                 </div>
               </div>
               {modeBtns}
-              <div className="th-microw">{micBtn(true)}<div className="th-hint" aria-live="polite">{micHint}</div></div>
+              <div className="th-microw">{micBtn(true)}<div className="th-hint" aria-live="polite">{micHint}</div>{liveLine("")}</div>
               {composer(false)}
+              {liveLine("th-live-desk")}
               <div className="th-hint th-hint-desk" aria-live="polite">{micHint}</div>
               <div className="th-egs">
                 <span>{t("th_eg")}</span>
@@ -569,6 +628,7 @@ export default function TatiHome({ count = 0, lab = false }) {
                   <div className="th-d-line">{[draft.address, draft.city].filter(Boolean).join(", ")}</div>
                   {draft.term && <div className="th-d-line">{t("th_d_term")}: {draft.term}</div>}
                   {draft.available_from && <div className="th-d-line">{t("th_d_from")}: {draft.available_from}</div>}
+                  {draft.condition && <div className="th-d-line">{t("cond_" + draft.condition)}</div>}
                   {draft.amenities?.length > 0 && <div className="th-d-line">{draft.amenities.join(", ")}</div>}
                   {draft.description && <p>{draft.description}</p>}
                   <p className="th-soft">{t("th_d_hint")}</p>
@@ -624,7 +684,8 @@ export default function TatiHome({ count = 0, lab = false }) {
             <div className="th-compose">
               {modeBtns}
               {composer(true)}
-              <div className="th-hint" aria-live="polite">{hint || (mic === "rec" ? t("th_mic_on") : mic === "wait" ? t("th_mic_wait") : "")}</div>
+              {liveLine("")}
+              <div className="th-hint" aria-live="polite">{hint || (mic === "rec" ? t(live ? "th_mic_live" : "th_mic_on") : mic === "wait" ? t("th_mic_wait") : "")}</div>
             </div>
           </div>
         )}

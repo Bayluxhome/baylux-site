@@ -9,6 +9,7 @@ import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, cityLabel, amenLabel } from "@/lib/dict";
 import { CATALOG_AMENITIES } from "@/lib/amenities";
+import { CONDITIONS } from "@/lib/condition";
 import { getUsdGel } from "@/lib/rate";
 import { verifiedDays, priceEstimate } from "@/lib/market";
 
@@ -101,6 +102,7 @@ export default async function CatalogPage({ searchParams }) {
   const nc = sp.nc === "1";
   const managed = sp.managed === "1";
   const amenSel = [].concat(sp.amen || []).filter(Boolean);
+  const cond = CONDITIONS.includes(sp.cond) ? sp.cond : ""; // «Состояние»: каркас / с ремонтом (T-20261129-11), строго по отметке
   // T-20261129-07: цена за м² (ppm_min, ppm_max, сортировки ppm_asc / ppm_desc) действует для продажи и «Все».
   // В выборку с этим фильтром попадают только объявления о продаже с ценой и площадью > 0; лари пересчитываются в $ по курсу.
   const ppmOn = !deal || deal === "sale";
@@ -143,6 +145,7 @@ export default async function CatalogPage({ searchParams }) {
   if (nc) units = units.filter((u) => u.noCommission);
   if (managed) units = units.filter((u) => u.managed);
   if (verifiedOnly) units = units.filter((u) => verifiedDays(u) != null);
+  if (cond) units = units.filter((u) => u.condition === cond);
   if (amenSel.length) units = units.filter((u) => amenSel.every((a) => (u.amenities || []).includes(a)));
 
   // Сортировка. "rec" — порядок по умолчанию (boost desc из источника). Остальные — чистые,
@@ -264,6 +267,9 @@ export default async function CatalogPage({ searchParams }) {
           </label>
           <label>{t("f_rooms")}
             <select name="rooms" defaultValue={rooms}><option value="">{t("f_anyRooms")}</option><option value="0">{t("f_studio")}</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4+</option></select>
+          </label>
+          <label>{t("f_cond")}
+            <select name="cond" defaultValue={cond}><option value="">{t("f_anyCond")}</option>{CONDITIONS.map((k) => <option key={k} value={k}>{t("cond_" + k)}</option>)}</select>
           </label>
           <label>{t("f_yearFrom")}
             <input name="ymin" defaultValue={ymin || ""} inputMode="numeric" placeholder="2018" />

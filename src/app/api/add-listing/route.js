@@ -3,6 +3,7 @@ import { verifySession, can, isAdmin } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import { normDeal, normType, perFor } from "@/lib/classify";
 import { assessCoords } from "@/lib/geo";
+import { normCondition, detectCondition } from "@/lib/condition";
 import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModeration";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { pushStaff, pushMsg } from "@/lib/push";
@@ -111,6 +112,8 @@ export async function POST(req) {
     bathrooms: parseInt(b.bathrooms, 10) || null,
     floor: (b.floor || "—").toString(), year: parseInt(b.year, 10) || null,
     complex: (b.complex || "").toString().trim(), amenities, no_commission: !!b.noCommission,
+    // Состояние (sql/050): выбор автора, иначе по тексту объявления (чёрный/белый/зелёный каркас, с ремонтом).
+    condition: normCondition(b.condition) || detectCondition([b.address, b.complex, b.about, amenities].filter(Boolean).join(" ")),
     seller_type: b.sellerType === "owner" || b.sellerType === "agent" ? b.sellerType : null, // 06.11: собственник / агент
     // ВАЖНО: «под управлением Baylux» может выставить только админ. Заявка владельца (b.managed)
     // не доверяется напрямую — она показывается модератору в боте, флаг ставит админ при одобрении.
