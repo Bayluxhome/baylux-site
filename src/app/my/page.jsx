@@ -59,8 +59,10 @@ export default async function MyPage({ searchParams }) {
         </div>
       </div>
 
-      <MySubscriptions />
-      <AppPush />
+      <div id="subs" style={{ scrollMarginTop: 80 }}>
+        <MySubscriptions />
+        <AppPush />
+      </div>
       <CabinetDashboard stats={d.dashStats} stale={d.stale} leads={d.leads} series={d.series} objects={objects.slice(0, 6)} />
 
       {crm && <div className="cab-card" style={{ marginTop: 16 }}>

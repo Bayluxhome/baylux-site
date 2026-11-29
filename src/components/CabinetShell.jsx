@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLang } from "@/components/LangContext";
 import { stripLang } from "@/lib/i18nPath";
+import { useMe, AccountHead, LogoutButton } from "@/components/AccountMenu";
 
 // Каркас кабинета (задача №06, этап 1): тёмно-синее боковое меню, светлая рабочая область.
 // На узких экранах меню сворачивается в кнопку. Разделы, которых ещё нет (сделки, задачи,
@@ -24,6 +25,7 @@ export default function CabinetShell({ children, name, role = "user", crm = fals
   const { t } = useLang();
   const path = stripLang(usePathname() || ""); // адрес в браузере с языком (/ru/my/…) — сравниваем без него
   const [open, setOpen] = useState(false);
+  const me = useMe(); // блок аккаунта вверху и «Выйти» внизу на телефоне и в приложении (T-20261129-17)
   const active = (href) => (href === "/my" ? path === "/my" : path.startsWith(href));
   const nav = NAV.filter(([, , , needCrm]) => !needCrm || crm);
 
@@ -44,10 +46,14 @@ export default function CabinetShell({ children, name, role = "user", crm = fals
         </nav>
         <div className="cabsh-foot">
           <Link className="btn btn-gold" href="/add">＋ {t("cab_nav_add")}</Link>
-          <a href="/api/tg-logout">{t("my_logout")}</a>
+          <LogoutButton className="cabsh-side-out" />
         </div>
       </aside>
-      <main className="cabsh-main">{children}</main>
+      <main className="cabsh-main">
+        {me && me.in && <div className="cabsh-acc"><AccountHead me={me} /></div>}
+        {children}
+        <div className="cabsh-out"><LogoutButton /></div>
+      </main>
     </div>
   );
 }

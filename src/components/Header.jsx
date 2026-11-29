@@ -8,6 +8,7 @@ import { cityLabel } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
 import LeadButton from "@/components/LeadButton";
 import AppInstall from "@/components/AppInstall";
+import AccountMenu, { AccountAvatar, noteAccount } from "@/components/AccountMenu";
 
 const LANGS = [
   { code: "ka", label: "GE", name: "ქართული", cc: "ge" },
@@ -98,7 +99,7 @@ export default function Header({ cityCounts } = {}) {
     return () => { window.removeEventListener("bxfav", upd); window.removeEventListener("storage", upd); };
   }, []);
 
-  useEffect(() => { fetch("/api/me").then((r) => r.json()).then(setAuth).catch(() => setAuth({ in: false })); }, []);
+  useEffect(() => { fetch("/api/me").then((r) => r.json()).then((j) => { setAuth(j); noteAccount(j, uiLang); }).catch(() => setAuth({ in: false })); }, []);
 
   function pickCity(name) { if (fc) fc.upd("city", name); setOpen(false); }
   function pickAll() { if (fc) fc.upd("city", ""); setOpen(false); }
@@ -174,9 +175,19 @@ export default function Header({ cityCounts } = {}) {
 
           <span className="hdiv" />
 
-          <Link className={"hicon hlogin" + (auth && auth.in ? " hlogin-in" : "")} href={L("/my")} title="Личный кабинет">
-            <span className="hi-ic">👤</span><span className="hi-tx">{auth && auth.in ? (auth.name ? auth.name.split(" ")[0] : t("cabinet")) : t("login")}</span>
-          </Link>
+          {/* Вошёл: аватар и имя, по нажатию блок аккаунта с «Выйти» (T-20261129-17). Не вошёл: «Войти». */}
+          {auth && auth.in ? (
+            <div className="langw accw" ref={loginRef}>
+              <button type="button" className="hicon hlogin hlogin-in" onClick={(e) => { e.stopPropagation(); setLoginOpen((v) => !v); }} aria-haspopup="menu" aria-expanded={loginOpen} title={t("acc_menu")}>
+                <AccountAvatar me={auth} small /><span className="hi-tx">{auth.name ? auth.name.split(" ")[0] : t("cabinet")}</span><span className="lang-car" aria-hidden="true">▾</span>
+              </button>
+              {loginOpen && <div className="lang-pop acc-popw"><AccountMenu me={auth} variant="pop" onNav={() => setLoginOpen(false)} /></div>}
+            </div>
+          ) : (
+            <Link className="hicon hlogin" href={L("/my")} title={t("login")}>
+              <span className="hi-ic">👤</span><span className="hi-tx">{t("login")}</span>
+            </Link>
+          )}
 
           <Link className="btn btn-gold" href={L("/add")}>{t("sell")}</Link>
         </div>
@@ -189,6 +200,8 @@ export default function Header({ cityCounts } = {}) {
         <div className="mobile-drawer" onClick={(e) => { if (e.target.classList.contains("mobile-drawer")) setMenuOpen(false); }}>
           <div className="md-panel">
             <button className="md-close" onClick={() => setMenuOpen(false)} aria-label="Закрыть">✕</button>
+            {/* Блок аккаунта сверху: кто вошёл, кабинет, объявления, подписки, админка, «Выйти»; не вошёл: «Войти» */}
+            <AccountMenu me={auth} variant="drawer" onNav={() => setMenuOpen(false)} />
             <div className="md-curr">
               <span className="md-curr-lbl">{t("md_lang")}</span>
               {LANGS.map((l) => (
@@ -203,9 +216,7 @@ export default function Header({ cityCounts } = {}) {
             </div>
             {NAV.map((it) => <Link key={it.label} href={L(it.href)} className="md-item" onClick={() => setMenuOpen(false)}>{NAV_KEY[it.label] ? t(NAV_KEY[it.label]) : it.label}</Link>)}
             <Link href={L("/catalog")} className="md-item" onClick={() => setMenuOpen(false)}>🔍 {t("search")}</Link>
-            <Link href={L("/my")} className="md-item" onClick={() => setMenuOpen(false)}>👤 {auth && auth.in ? t("cabinet") : t("login")}</Link>
             {/* Сотрудникам: админка в меню (права те же, что в самой админке; страницы проверяют доступ сами) */}
-            {auth && auth.admin && <Link href={L("/admin/day")} className="md-item" onClick={() => setMenuOpen(false)}>⚙️ {t("cab_nav_admin")}: {t("adm_my_day")}</Link>}
             {auth && auth.admin && auth.perms && auth.perms.leads && <Link href={L("/admin/leads")} className="md-item" onClick={() => setMenuOpen(false)}>✉ {t("adm_leads")}</Link>}
             {auth && auth.admin && <Link href={L("/admin/calendar")} className="md-item" onClick={() => setMenuOpen(false)}>🗓 {t("adm_calendar")}</Link>}
             {auth && auth.admin && auth.perms && auth.perms.crm && <Link href={L("/admin/crm/owners")} className="md-item" onClick={() => setMenuOpen(false)}>🗂 {t("adm_crm")}</Link>}

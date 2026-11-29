@@ -1,0 +1,35 @@
+/* Блок аккаунта и «Выйти» (T-20261129-17): меню ☰, шапка на компьютере, кабинет в приложении */
+.acc-head{display:flex;align-items:center;gap:12px;min-width:0}
+.acc-av{flex:0 0 auto;width:44px;height:44px;border-radius:50%;background:var(--navy);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;line-height:1;text-transform:uppercase}
+.acc-av.sm{width:26px;height:26px;font-size:13px}
+.acc-who{min-width:0;display:flex;flex-direction:column;gap:1px}
+.acc-who b{color:var(--navy);font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-who span{color:var(--ink-soft);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-who i{font-style:normal;color:var(--gold-dk,#96690c);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.acc-links{display:flex;flex-direction:column}
+.acc-out{display:block;width:100%;text-align:left;border:none;background:none;font-family:inherit;cursor:pointer;color:#b3261e;font-weight:600}
+.acc-out:disabled{opacity:.55;cursor:default}
+/* меню ☰ */
+.acc-drawer{border-bottom:1px solid var(--line);padding:2px 0 6px;margin-bottom:4px}
+.acc-drawer .acc-head{padding:4px 4px 10px}
+.acc-drawer .acc-links a,.acc-drawer .acc-out{padding:12px 4px;border-top:1px solid var(--line);color:var(--navy);font-weight:600;font-size:16px;min-height:44px}
+.acc-drawer .acc-out{color:#b3261e}
+.acc-login{display:flex;justify-content:center;margin:4px 0 12px;min-height:44px;align-items:center}
+/* шапка на компьютере */
+.accw .hlogin{gap:8px;padding:0 10px 0 7px}
+.acc-popw{width:290px}
+.acc-pop .acc-head{padding:8px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.acc-pop .acc-links a,.acc-pop .acc-out{display:block;padding:10px;border-radius:10px;color:var(--ink);font-size:14px;font-weight:500}
+.acc-pop .acc-links a:hover,.acc-pop .acc-out:hover{background:var(--cream)}
+.acc-pop .acc-out{color:#b3261e;border-top:1px solid var(--line);border-radius:0 0 10px 10px;margin-top:6px;padding-top:12px}
+/* кабинет: сверху блок аккаунта, внизу «Выйти» — только там, где боковое меню свёрнуто (телефон, приложение) */
+.cabsh-acc,.cabsh-out{display:none}
+.cabsh-side-out{border:none;background:none;font-family:inherit;cursor:pointer;color:rgba(255,255,255,.6);font-size:13px;text-align:center;padding:4px}
+.cabsh-side-out:hover{color:#fff}
+@media (max-width:900px){
+  .cabsh-acc{display:block;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:14px}
+  .cabsh-out{display:block;margin-top:26px}
+  .cabsh-out .acc-out{text-align:center;border:1px solid var(--line);border-radius:12px;background:#fff;padding:14px;font-size:16px;min-height:48px}
+}
+/* тёмная шапка главной с Tati: аватар должен читаться на тёмном фоне */
+body.th-on header.site .acc-av.sm{background:var(--gold,#c9a24a);color:#01274b}
