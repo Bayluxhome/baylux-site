@@ -769,10 +769,10 @@ export default function TatiHome({ count = 0, lab = false }) {
               <button type="button" className="th-follow-btn th-follow-tg" onClick={() => send(null, t("th_follow_say"))} disabled={busy}>
                 {t("th_follow_tg")}
               </button>
-              {/* Приложение Baylux: кнопки нет, если сайт уже открыт как приложение */}
-              <AppInstall className="th-follow-btn th-follow-app" />
               {/* WhatsApp: не подписка, а живой разговор с менеджером (Дмитрий 29.11) */}
               <a className="th-wa-human" href={`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(t("wa_human_text") + (lastAsk ? " " + t("wa_human_ask") + lastAsk : ""))}`} target="_blank" rel="noopener noreferrer">{t("wa_human")}</a>
+              {/* Приложение Baylux справа (Дмитрий 29.11 05:08: Telegram, WhatsApp, справа «Установить») */}
+              <AppInstall className="th-follow-btn th-follow-app" />
             </div>
           </div>
         )}
