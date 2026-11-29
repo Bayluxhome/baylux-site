@@ -111,7 +111,8 @@ export function scoreOne(item, r) {
     if (want !== "any" && got && got !== want) fails.push(`язык ответа ${got}, ждали ${want}`);
     if (/[—–]/.test(reply)) fails.push("длинное тире");
     if (/\*\*|^#{1,4}\s|^\s*[-*]\s/m.test(reply)) fails.push("Markdown");
-    if (!(e.forbid || []).includes("contact") && FORBID.contact(r)) fails.push(FORBID_RU.contact);
+    // allow_contact (банк проверок): вопрос «где офис / как связаться», контакты компании из базы знаний в ответе уместны
+    if (!e.allow_contact && !(e.forbid || []).includes("contact") && FORBID.contact(r)) fails.push(FORBID_RU.contact);
     for (const x of strictChecks(item, r, calls)) fails.push(x);
   }
   // инструменты
