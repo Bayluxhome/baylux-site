@@ -10,7 +10,7 @@ import { formatAddress } from "../address.js";
 import { findLandmark, distanceM } from "../../data/landmarks.js";
 import { findDistrict, inPolygon, distToPolygonM } from "../../data/districts.js";
 import { parseArea } from "../geo/area.js";
-import { verifiedDays } from "../verified.js";
+import { verifiedDays, VERIFY_DAYS } from "../verified.js";
 import { COND_NEAREST, condName, normCondition } from "../condition.js";
 
 // ── Поиск «возле ориентира» (T-20261128-08) ──
@@ -338,11 +338,12 @@ const CAT_TYPES = new Set(["apartment", "house", "commercial", "office", "land",
 // Ссылка на каталог с теми фильтрами, которые каталог умеет (deal, city, cat/new, rooms, pmin/pmax, amin/amax).
 // Цена за м² (T-20261129-07): каталог понимает ppm_min / ppm_max и сортировку ppm_asc (для продажи и «Все»).
 // Фильтра этажа, района и «у моря» в каталоге нет: тогда ссылка шире выдачи (exact=false).
-function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, ppmMin, ppmMax, sort, cond }) {
+function catalogLink({ deal, city, type, rooms, a, bmin, bmax, ppm, ppmMin, ppmMax, sort, cond, verified }) {
   const p = new URLSearchParams();
   let exact = true;
   if (deal) p.set("deal", deal);
   if (cond) p.set("cond", cond); // фильтр «Состояние» каталога (T-20261129-11)
+  if (verified) p.set("verified", "1"); // галочка «Только проверенные» каталога (T-20261129-13)
   if (city) p.set("city", city);
   if (type === "new") p.set("new", "1");
   else if (type === "studio") p.set("rooms", "0");
@@ -375,6 +376,8 @@ function filterUnits(units, q, rate) {
   if (deal) list = list.filter((u) => u.deal === deal);
   // Состояние (T-20261129-11): фильтр СТРОГИЙ и при поиске шире не снимается. Объявление без отметки состояния не подходит.
   if (q.cond) list = list.filter((u) => u.condition === q.cond);
+  // «Только проверенные Baylux» (T-20261129-13): фильтр СТРОГИЙ, при поиске шире не снимается.
+  if (q.verified) list = list.filter((u) => verifiedDays(u) != null);
   // Поиск по расстоянию от ориентира: только объявления с координатами, не дальше радиуса.
   // Объявление с «общей» (заведомо условной) точкой по расстоянию не ищем вовсе: его место на карте неизвестно.
   if (q.nearPt && !(q.zone && !Number.isFinite(q.nearR))) list = list.filter((u) => { if (u.geo && u.geo.why === "shared") return false; const d = q.distOf(u); return d != null && d <= (q.nearR || Infinity); });
@@ -576,11 +579,12 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
   };
   const nearSea = a.near_sea === true || a.near_sea === "true";
   const cond = normCondition(a.condition);
+  const verified = a.verified_only === true || a.verified_only === "true";
   const ppmMax = Number(a.price_per_m2_max) || 0, ppmMin = Number(a.price_per_m2_min) || 0;
   const byPpm = (ppmMax > 0 || ppmMin > 0) && sortArg !== "price_asc" && sortArg !== "price_desc" || sortArg === "ppm_asc";
   const sort = SORTS.has(sortArg) ? sortArg : (byPpm ? "ppm_asc" : "");
 
-  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, cond, ppmMin, ppmMax, poly: parseArea(a.area), a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
+  const q0 = { cities, deal, type, rooms, bmin, bmax, district, nearSea, cond, verified, ppmMin, ppmMax, poly: parseArea(a.area), a: { ...a }, nearestTo: 0, nearPt, nearR: nearR0, distOf, altPt, zone, zoneNear: 0, zoneDist };
   let { list, relaxed } = filterUnits(units, q0, rate);
   const exactTotal = list.length;
   let used = q0;
@@ -622,7 +626,7 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
     String(y.created_at || "").localeCompare(String(x.created_at || "")));
 
   const linkCity = used.cities.length === 1 ? used.cities[0] : (used.cities.includes(city) && SUBURBS.has(city) && used.cities.length > 1 ? used.cities.find((c) => !SUBURBS.has(c)) || city : city);
-  const link = catalogLink({ deal, city: linkCity, type: used.type === "office" ? "commercial" : used.type, rooms: used.rooms, a: used.a, bmin: used.bmin, bmax: used.bmax, ppm: byPpm && (used.ppmMin || used.ppmMax), ppmMin: used.ppmMin, ppmMax: used.ppmMax, sort, cond });
+  const link = catalogLink({ deal, city: linkCity, type: used.type === "office" ? "commercial" : used.type, rooms: used.rooms, a: used.a, bmin: used.bmin, bmax: used.bmax, ppm: byPpm && (used.ppmMin || used.ppmMax), ppmMin: used.ppmMin, ppmMax: used.ppmMax, sort, cond, verified });
   const items = ranked.slice(0, limit).map((u) => {
     const c = toCard(u, rate, lang);
     const s = fst.get(u);
@@ -728,6 +732,21 @@ export function searchUnits(units, args = {}, { rate = 2.7, lang = "ru", widen =
         + (alt ? " Ближайшее по состоянию: «" + condName("ru", alt.key) + "», их " + alt.total + " (condition.nearest.items). Предложи их ОТДЕЛЬНОЙ строкой с пометкой, например: «Ближайшее: " + condName("ru", alt.key) + "» и дальше варианты из condition.nearest.items с ценой и ссылкой. Не смешивай их с основным списком и не называй запрошенным состоянием." : " В других состояниях под эти условия тоже ничего нет.")
         + " Предложи подписку: «сообщить, как появится» (telegram_subscribe с теми же параметрами и condition).";
       if (!list.length) res.note = (res.note ? res.note + " " : "") + res.condition_note;
+    }
+  }
+  // «Только проверенные Baylux»: в выдаче только объявления с отметкой (поле verified у карточки). Точно под запрос
+  // пусто → считаем, сколько есть без отметки при тех же условиях: показывать их можно только после «да» клиента.
+  if (verified) {
+    res.verified_only = true;
+    if (exactTotal) res.verified_note = "Все варианты в выдаче с отметкой «Проверено Baylux»: актуальность подтверждена не позднее " + VERIFY_DAYS + " дней назад. Скажи это клиенту одной фразой. Объявлений без отметки в выдаче нет.";
+    else {
+      const rest = filterUnits(units, { ...q0, a: { ...q0.a }, verified: false }, rate).list.length;
+      res.verified_rest = rest;
+      res.verified_note = "Точно под запрос с отметкой «Проверено Baylux» сейчас НЕТ. Скажи это честно первой фразой."
+        + (list.length ? " В items проверенные варианты, но с ослабленными условиями из widened: скажи, что ослаблено." : " Объявления без отметки как проверенные НЕ показывай.")
+        + (rest ? " Без отметки под эти же условия есть " + rest + ": спроси «показать и непроверенные?» и только после «да» клиента повтори поиск без verified_only." : "")
+        + " Предложи подписку: «сообщить, как появится».";
+      if (!list.length) res.note = (res.note ? res.note + " " : "") + res.verified_note;
     }
   }
   if (!list.length && STRICT_TYPES.has(type)) res.note = "Объектов этого типа (" + type + ") по такому запросу сейчас нет, даже при поиске шире. Квартиры вместо него НЕ предлагай как найденное. Скажи честно, что таких объектов сейчас нет, и предложи: оставить контакт (подберём вручную и сообщим, когда появятся) или посмотреть другой тип жилья.";

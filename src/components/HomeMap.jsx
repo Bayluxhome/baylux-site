@@ -544,7 +544,9 @@ export default function HomeMap({ variant = "home" }) {
         syncSoon();
       });
       map.on("pitch", () => { if (map.getPitch() <= 5 && !fps.autoOff) { fps.last = 0; fps.sum = 0; fps.n = 0; fps.done = false; } });
-      map.addControl(new mapboxgl.FullscreenControl(), "top-right");
+      // Полный экран раскрывает весь блок карты (панель с кнопками + карта), а не только холст: иначе слой рисования
+      // области, кнопка «Нарисовать область» и карточка дома в полном экране не видны (T-20261129-13 п. 2).
+      map.addControl(new mapboxgl.FullscreenControl(boxRef.current ? { container: boxRef.current } : undefined), "top-right");
       const ready = () => {
         if (map.getSource(SRC)) return;
         try {

@@ -25,6 +25,15 @@
 .hm-draw svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hm-draw polyline{fill:rgba(201,169,97,.18);stroke:#01274B;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
 .hm-draw-hint{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:8;max-width:calc(100% - 120px);padding:8px 14px;border-radius:999px;background:#01274B;color:#fff;font:600 13px Inter,sans-serif;box-shadow:0 3px 10px rgba(1,29,60,.25);pointer-events:none;text-align:center}
+/* T-20261129-13 п. 2: полный экран = весь блок карты (панель с кнопками сверху, карта на остальное место) */
+.hm:fullscreen{display:flex;flex-direction:column;width:100%;height:100%;max-width:none;margin:0;padding:0;background:#fff}
+.hm:-webkit-full-screen{display:flex;flex-direction:column;width:100%;height:100%;max-width:none;margin:0;padding:0;background:#fff}
+.hm:fullscreen .th-sec-head,.hm:fullscreen .hm-legend{display:none}
+.hm:-webkit-full-screen .th-sec-head,.hm:-webkit-full-screen .hm-legend{display:none}
+.hm:fullscreen .hm-bar{padding:10px 12px;margin:0;background:#fff;border-bottom:1px solid var(--line)}
+.hm:-webkit-full-screen .hm-bar{padding:10px 12px;margin:0;background:#fff;border-bottom:1px solid var(--line)}
+.hm:fullscreen .hm-box{flex:1 1 auto;height:auto;min-height:0;border-radius:0;border:0;box-shadow:none}
+.hm:-webkit-full-screen .hm-box{flex:1 1 auto;height:auto;min-height:0;border-radius:0;border:0;box-shadow:none}
 .hm-chip.hm-vf.on{background:#1B7A3D;border-color:#1B7A3D}
 .hm-chip.hm-gold{background:var(--grad-gold);border-color:#C9A961;color:var(--navy)}
 .hm-area{display:flex;flex-wrap:wrap;align-items:center;gap:8px}

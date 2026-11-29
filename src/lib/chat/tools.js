@@ -21,6 +21,8 @@ import { searchComplexes } from "./newbuild";
 import { getPublishedComplexes } from "@/lib/complexes";
 
 const DEDUP_MIN = 10;
+// Прямая просьба «только проверенные» в сообщении клиента (страховка, если модель не передала verified_only).
+const VERIFIED_WORDS = /только\s+проверенн|проверенн\S*\s+(?:объявлен|вариант|квартир|жиль)|verified\s+(?:only|listings?|apartments?|flats?)|only\s+verified|მხოლოდ\s+შემოწმებულ/i;
 
 // ── Каталог для поиска (fix8, тест Мозга 18.11 04:25) ──
 // Под 20 параллельными диалогами загрузка базы из Supabase падала, снимок получался пустым, поиск
@@ -162,6 +164,8 @@ export async function runSearch(input, ctx) {
   if (!String(input.near || "").trim() && NEAR_WORDS.test(String(ctx.userText || "")) && findLandmark(ctx.userText)) input = { ...input, near: findLandmark(ctx.userText).ru };
   // Состояние: модель не передала condition, а клиент в ЭТОМ сообщении написал «чёрный каркас» / «с ремонтом» → берём из сообщения.
   if (!normCondition(input.condition)) { const cq = detectCondition(ctx.userText); if (cq) { input = { ...input, condition: cq }; ctx.flags?.push("condition:from_text"); } }
+  // «Только проверенные»: модель не передала verified_only, а клиент в ЭТОМ сообщении прямо попросил проверенные (T-20261129-13).
+  if (input.verified_only !== true && input.verified_only !== "true" && VERIFIED_WORDS.test(String(ctx.userText || ""))) { input = { ...input, verified_only: true }; ctx.flags?.push("verified:from_text"); }
   let nearPoint = null;
   const nearText = String(input.near || "").trim().slice(0, 120);
   if (nearText && !findLandmark(nearText)) {

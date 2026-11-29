@@ -61,10 +61,12 @@ const median = (arr) => { const s = [...arr].sort((a, b) => a - b), n = s.length
 
 // ── Оценка цены ──
 // Продажа: $ за м² объекта против медианы $ за м² аналогов. Аренда: $ в месяц против медианы аренды с тем же числом комнат.
-// Аналоги: та же сделка и категория (квартира с квартирой, дом с домом), комнаты ±1 (аренда: ровно те же),
-// сначала тот же дом или ЖК, если там меньше MIN_ANALOGS, тот же район города (контур из data/districts.js).
-// Меньше MIN_ANALOGS аналогов → оценки нет (null), ничего не показываем.
-export const MIN_ANALOGS = 5;
+// Аналоги (T-20261129-13 п. 3): та же сделка (продажа и аренда раздельно) и категория (квартира с квартирой, дом с домом),
+// комнаты ровно те же, площадь в пределах ±30% от площади объекта (без площади оценки нет).
+// Сначала тот же дом или ЖК: нужно не меньше MIN_HOUSE аналогов. Иначе тот же район города (контур из
+// data/districts.js): не меньше MIN_DISTRICT. Меньше → оценки нет (null), ничего не показываем.
+export const MIN_HOUSE = 8, MIN_DISTRICT = 15, AREA_SPAN = 0.30;
+export const MIN_ANALOGS = MIN_HOUSE;
 const BAND = 0.10;
 function metric(u, rate) {
   const p = priceUsd(u, rate);
@@ -77,21 +79,23 @@ function metric(u, rate) {
 export function priceEstimate(u, units, rate = 2.7) {
   if (!u || !Array.isArray(units)) return null;
   const m0 = metric(u, rate), r0 = roomsOf(u);
-  if (!m0 || r0 == null) return null;
-  const cat = unitCat(u.type), span = u.deal === "rent" ? 0 : 1;
+  const a0 = Number(u.area) || 0;
+  if (!m0 || r0 == null || !(a0 > 0)) return null;
+  const cat = unitCat(u.type);
   const ix = indexOf(units);
   const fit = (x) => {
     if (x.id === u.id || x.deal !== u.deal || unitCat(x.type) !== cat) return false;
-    const r = roomsOf(x);
-    return r != null && Math.abs(r - r0) <= span && metric(x, rate) > 0;
+    if (roomsOf(x) !== r0) return false;
+    const ax = Number(x.area) || 0;
+    return ax >= a0 * (1 - AREA_SPAN) && ax <= a0 * (1 + AREA_SPAN) && metric(x, rate) > 0;
   };
   let scope = "house", zone = "", list = houseOf(ix, u).filter(fit);
-  if (list.length < MIN_ANALOGS) {
+  if (list.length < MIN_HOUSE) {
     zone = ix.zone.has(u.id) ? ix.zone.get(u.id) : zoneOfPoint(pointOf(u));
     list = zone ? (ix.byZone.get(zone) || []).filter(fit) : [];
     scope = "district";
+    if (list.length < MIN_DISTRICT) return null;
   }
-  if (list.length < MIN_ANALOGS) return null;
   const med = median(list.map((x) => metric(x, rate)));
   const pct = (m0 - med) / med;
   return { level: pct <= -BAND ? "below" : pct >= BAND ? "above" : "in", pct: Math.round(pct * 100), median: Math.round(med), n: list.length, scope, zone: scope === "district" ? zone : "", per: u.deal === "sale" ? "m2" : "month" };
