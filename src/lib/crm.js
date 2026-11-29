@@ -1,6 +1,7 @@
 // CRM Baylux (T-20261128-02, часть Б): описание сущностей — одно на сервер (проверка) и на клиент (форма).
 // Таблицы создаёт sql/039_crm.sql. Подписи полей и вариантов — в словаре: crm_f_<ключ>, crm_o_<поле>_<значение>.
 // Типы полей: text | long | num | bool | date | datetime | enum (opts) | ref (ссылка на другую сущность).
+// Объекты: city, deal, confirmed_at, lat, lng (и служебные photos, photo_note, published_at, ext_id) создаёт sql/052_crm_publish.sql (T-20261129-16).
 export const CRM = {
   owners: {
     table: "crm_owners",
@@ -25,6 +26,8 @@ export const CRM = {
       { key: "address", type: "text", req: true, max: 300 },
       { key: "owner_id", type: "ref", ref: "owners" },
       { key: "complex", type: "text", max: 200 },
+      { key: "city", type: "text", max: 60 },
+      { key: "deal", type: "enum", opts: ["rent", "sale", "daily"] },
       { key: "type", type: "enum", opts: ["apartment", "studio", "house", "commercial", "other"] },
       { key: "rooms", type: "text", max: 40 },
       { key: "area", type: "num" },
@@ -34,10 +37,13 @@ export const CRM = {
       { key: "term", type: "text", max: 100 },
       { key: "status", type: "enum", opts: ["free", "showing", "rented", "sold"], def: "free", keep: true },
       { key: "svobodna_s", type: "date" },
-      { key: "vykladka", type: "enum", opts: ["ready", "published", "remove", "update"] },
+      { key: "vykladka", type: "enum", opts: ["ready", "published", "remove", "update", "removed"] },
+      { key: "confirmed_at", type: "datetime" },
       { key: "listing_id", type: "text", max: 100 },
       { key: "url_myhome", type: "text", max: 500 },
       { key: "url_korter", type: "text", max: 500 },
+      { key: "lat", type: "num" },
+      { key: "lng", type: "num" },
       { key: "notes", type: "long", max: 4000 },
     ],
   },

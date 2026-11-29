@@ -1,5 +1,6 @@
 // CRM (T-20261128-02, часть Б): создание и правка собственников, объектов, показов.
 // Право — «CRM» (crm). Удаления нет: записи только создаются и правятся.
+// Выкладка объектов на сайт — /api/admin/crm/publish, фото — /api/admin/crm/photos (T-20261129-16).
 // Таблицы создаёт sql/039_crm.sql; пока он не выполнен, отвечаем sql_needed.
 import { cookies } from "next/headers";
 import { verifySession, can } from "@/lib/session";
@@ -7,6 +8,7 @@ import { supa } from "@/lib/supabase";
 import { CRM, crmClean } from "@/lib/crm";
 import { pushStaff, pushMsg } from "@/lib/push";
 import { isoToWall } from "@/lib/calendar";
+import { NEW_COLS, noColumn, syncListingAfterCrmEdit } from "@/lib/crmPublish";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,10 +36,16 @@ export async function POST(req) {
   let showBefore = null;
   if (id && entity === "showings") { try { showBefore = (await supa.from(def.table).select("show_at").eq("id", id).maybeSingle()).data; } catch { /* без уведомления */ } }
 
-  const q = id
-    ? supa.from(def.table).update(patch).eq("id", id).select("*").maybeSingle()
-    : supa.from(def.table).insert({ ...patch, created_by: who }).select("*").maybeSingle();
-  const { data, error } = await q;
+  const run = (p) => (id
+    ? supa.from(def.table).update(p).eq("id", id).select("*").maybeSingle()
+    : supa.from(def.table).insert({ ...p, created_by: who }).select("*").maybeSingle());
+  let { data, error } = await run(patch);
+  // sql/052 ещё не выполнен: сохраняем объект без новых колонок, чтобы форма CRM не ломалась (T-20261129-16).
+  if (error && entity === "objects" && noColumn(error)) {
+    const slim = { ...patch };
+    NEW_COLS.forEach((k) => delete slim[k]);
+    if (Object.keys(slim).length > 1) ({ data, error } = await run(slim));
+  }
   if (error) {
     const noTable = /does not exist|schema cache|relation|could not find/i.test(String(error.message || ""));
     return Response.json({ ok: false, error: noTable ? "sql_needed" : "db" }, { status: noTable ? 409 : 500 });
@@ -56,5 +64,12 @@ export async function POST(req) {
     }
   } catch (e) { console.error("crm push:", e?.message); }
 
-  return Response.json({ ok: true, row: data });
+  // «Сдана / продана» или выкладка «снять» → объявление на сайте снимается само (не удаляется); дата «свободна с» уходит в объявление.
+  let listing = null;
+  if (entity === "objects" && data.listing_id) {
+    listing = await syncListingAfterCrmEdit(data);
+    if (listing === "unpublished") data.vykladka = "removed";
+  }
+
+  return Response.json({ ok: true, row: data, listing });
 }
