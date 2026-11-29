@@ -226,9 +226,9 @@ export default function AddListingForm({ initial, editId }) {
       {!editId && (
         <div className="af-full">
           <div className="af-lbl">{t("af_seller")} *</div>
-          <div className="amen-row">
+          <div className="af-seg" role="radiogroup" aria-label={t("af_seller")}>
             {["owner", "agent"].map((v) => (
-              <button type="button" key={v} className={"amen-tag" + (f.sellerType === v ? " on" : "")} onClick={() => upd("sellerType", v)}>{t("af_seller_" + v)}</button>
+              <button type="button" role="radio" aria-checked={f.sellerType === v} key={v} className={f.sellerType === v ? "on" : ""} onClick={() => upd("sellerType", v)}><i aria-hidden="true" />{t("af_seller_" + v)}</button>
             ))}
           </div>
         </div>
@@ -256,16 +256,13 @@ export default function AddListingForm({ initial, editId }) {
         <MapPicker point={geo} onPick={(lat, lng) => { setGeo({ lat, lng }); setGeoNote(t("af_geo_manual")); reverseGeocode(lat, lng); }} />
         <div className="af-hint">{geoNote || (geo ? t("af_geo_set") : t("af_geo_hint"))}</div>
       </div>
-      <label>{t("af_price")}
+      <label className="af-w4">{t("af_price")}
         <input value={f.price} onChange={(e) => upd("price", e.target.value)} inputMode="numeric" placeholder="74000" />
       </label>
-      <label>{t("af_currency")}
+      <label className="af-w2">{t("af_currency")}
         <select value={f.currency} onChange={(e) => upd("currency", e.target.value)}><option value="USD">$ USD</option><option value="GEL">₾ GEL</option></select>
       </label>
-      <label>{t("af_area")}
-        <input value={f.area} onChange={(e) => upd("area", e.target.value)} inputMode="numeric" placeholder="56" />
-      </label>
-      <label>{t("af_rooms")}
+      <label className="af-third">{t("af_rooms")}
         <select value={f.rooms} onChange={(e) => upd("rooms", e.target.value)}>
           <option value="">—</option>
           <option value="0">{t("ht_studio")}</option>
@@ -276,16 +273,19 @@ export default function AddListingForm({ initial, editId }) {
           <option value="5">5+</option>
         </select>
       </label>
+      <label className="af-third">{t("af_area")}
+        <input value={f.area} onChange={(e) => upd("area", e.target.value)} inputMode="numeric" placeholder="56" />
+      </label>
+      <label className="af-third">{t("af_floor")}
+        <input value={f.floor} onChange={(e) => upd("floor", e.target.value)} placeholder="10/22" />
+      </label>
       <label>{t("af_bath")}
         <input value={f.bathrooms} onChange={(e) => upd("bathrooms", e.target.value)} inputMode="numeric" placeholder="1" />
-      </label>
-      <label>{t("af_floor")}
-        <input value={f.floor} onChange={(e) => upd("floor", e.target.value)} placeholder="10/22" />
       </label>
       <label>{t("af_year")}
         <input value={f.year} onChange={(e) => upd("year", e.target.value)} inputMode="numeric" placeholder="2021" />
       </label>
-      <label>{t("af_cond")}
+      <label className="af-full">{t("af_cond")}
         <select value={condition} onChange={(e) => { setCondition(e.target.value); setCondTouched(true); }}>
           <option value="">{t("af_cond_none")}</option>
           {CONDITIONS.map((k) => <option key={k} value={k}>{t("cond_" + k)}</option>)}

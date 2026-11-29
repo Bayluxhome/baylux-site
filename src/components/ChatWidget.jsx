@@ -6,6 +6,9 @@
 // после закрытия окна чата, перехода по страницам и перезагрузки. Кнопка «Новый диалог» очищает.
 import { useEffect, useRef, useState } from "react";
 import { useLang } from "@/components/LangContext";
+import { usePathname } from "next/navigation";
+// T-20261129-18: на форме подачи и в кабинете кнопка не нужна (перекрывала поля); в приложении скрыта стилем (html.bx-app).
+const NO_WIDGET = /^\/(?:(?:ru|en|ka)\/)?(?:add|add-holiday|my)(?:\/|$)/;
 
 const TXT = {
   ru: { open: "Подобрать жильё", title: "Tati · Baylux", hello: "Здравствуйте! Я Тати, помогу подобрать квартиру из объявлений Baylux. Какой город и что ищете: аренду, посуточно или покупку?", ph: "Напишите сообщение…", send: "Отправить", close: "Закрыть", wait: "Печатает…", sub: "Получать подборки в Telegram", subNote: "Нажимая, вы соглашаетесь получать подборки от Baylux в Telegram. Отписаться — /stop", fresh: "Новый диалог" },
@@ -88,6 +91,7 @@ export default function ChatWidget({ enabled = false }) {
   const loaded = useRef(false);
   // На главной с большой карточкой Tati (TatiHome) маленькая кнопка не нужна: разговор тот же (общая история).
   const [hidden, setHidden] = useState(false);
+  const pathname = usePathname();
   useEffect(() => {
     const on = (e) => {
       setHidden(!!e.detail);
@@ -164,7 +168,7 @@ export default function ChatWidget({ enabled = false }) {
     return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); window.removeEventListener("blur", blur); subFns.current.subStop(); };
   }, []);
 
-  if (!show || hidden) return null;
+  if (!show || hidden || NO_WIDGET.test(pathname || "")) return null;
 
   function fresh() {
     if (busy) return;

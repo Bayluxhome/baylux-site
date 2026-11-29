@@ -104,6 +104,8 @@ export default function TatiHome({ count = 0, lab = false }) {
   const L = (p) => withLang(lang, p);
 
   const [mode, setMode] = useState("rent");
+  // T-20261129-18: /?tati=sell (кнопка «Рассказать Tati» на форме подачи) сразу включает нужный режим.
+  useEffect(() => { try { const m = new URLSearchParams(window.location.search).get("tati"); if (MODES.includes(m)) setMode(m); } catch { /* без URLSearchParams */ } }, []);
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);

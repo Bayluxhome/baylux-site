@@ -29,11 +29,14 @@ export default function AddPage() {
   }
 
   return (
-    <div className="wrap" style={{ padding: "30px 0 50px", maxWidth: 760 }}>
-      <h1 style={{ color: "var(--navy)" }}>{t("add_title")}</h1>
-      <p style={{ color: "var(--ink-soft)", margin: "8px 0 22px", lineHeight: 1.6 }}>
-        {t("add_intro")}
-      </p>
+    <div className="wrap addpage">
+      <h1>{t("add_title")}</h1>
+      <p className="addpage-intro">{t("add_intro")}</p>
+      {/* T-20261129-18: альтернатива форме: подача голосом через Tati на главной */}
+      <div className="af-voice">
+        <p><span aria-hidden="true">🎙️ </span>{t("af_voice_t")}</p>
+        <a className="btn btn-navy" href="/?tati=sell">{t("af_voice_btn")}</a>
+      </div>
       <AddListingForm />
     </div>
   );

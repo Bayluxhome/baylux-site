@@ -1235,3 +1235,33 @@ body:has(.cookie-bar) .th-talk:not(.th-full){height:min(760px,calc(100vh - 190px
 .sim-cards{grid-template-columns:repeat(3,1fr)}
 @media(max-width:980px){.sim-cards{grid-template-columns:1fr 1fr}}
 @media(max-width:620px){.sim-cards{grid-template-columns:1fr}.mk-row-pp{justify-content:flex-start}}
+
+/* T-20261129-18 форма подачи: отступы, компактные поля, пары в ряд, «Кто вы?» */
+.addpage{padding-top:30px;padding-bottom:50px;max-width:760px}
+.addpage h1{color:var(--navy);font-size:clamp(26px,6.6vw,34px);line-height:1.2;overflow-wrap:break-word}
+.addpage-intro{color:var(--ink-soft);margin:8px 0 16px;line-height:1.55}
+.af-voice{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 22px}
+.af-voice p{flex:1 1 200px;margin:0;font-weight:600;color:var(--navy);font-size:15px;line-height:1.4}
+.af-voice .btn{padding:12px 18px;white-space:nowrap}
+.addform{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 12px}
+.addform>*{grid-column:span 3;min-width:0}
+.addform>.af-full{grid-column:1 / -1}
+.addform>.af-third{grid-column:span 2}
+.addform>.af-w4{grid-column:span 4}
+.addform>.af-w2{grid-column:span 2}
+.addform label{justify-content:flex-end}
+.addform input:not([type=checkbox]):not([type=radio]):not([type=file]),.addform select{height:48px;padding:0 12px;font-size:16px;border-radius:12px}
+.addform textarea{font-size:16px;border-radius:12px}
+.addform select{-webkit-appearance:none;appearance:none;padding-right:32px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%2301274B' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 12px center/12px 8px;text-overflow:ellipsis}
+.addform input[type=file]{max-width:100%;font-size:14px}
+.af-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.af-seg button{min-height:48px;padding:6px 10px;border:1.5px solid var(--line);background:#fff;border-radius:12px;font:600 15px Inter,sans-serif;color:var(--navy);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;text-align:left;-webkit-tap-highlight-color:transparent}
+.af-seg button i{width:18px;height:18px;border-radius:50%;border:2px solid #b4bdca;flex:none;box-sizing:border-box}
+.af-seg button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.af-seg button.on i{border:5px solid #fff;background:var(--navy)}
+html.bx-app .bx-chatw{display:none!important}
+@media(max-width:560px){
+  .addpage{padding:20px 16px 40px}
+  .addform{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 10px}
+  .af-voice .btn{flex:1 1 auto}
+}

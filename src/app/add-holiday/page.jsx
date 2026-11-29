@@ -28,8 +28,8 @@ export default function AddHolidayPage() {
   }
 
   return (
-    <div className="wrap" style={{ padding: "30px 0 50px", maxWidth: 760 }}>
-      <h1 style={{ color: "var(--navy)" }}>{t("hs_title")}</h1>
+    <div className="wrap addpage">
+      <h1>{t("hs_title")}</h1>
       <p style={{ color: "var(--ink-soft)", margin: "8px 0 22px", lineHeight: 1.6 }}>{t("hs_intro")}</p>
       {/* managed:true — объект попадёт в «Жильё под управлением Baylux» и (при deal=daily) в посуточную аренду */}
       <AddListingForm initial={{ f: { deal: "daily", type: "Квартира", managed: true } }} />
