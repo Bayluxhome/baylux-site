@@ -5,6 +5,8 @@
 // Объекты (T-20261129-16): кнопка «На сайт», «Выложить отмеченные», фото пачкой или по ссылке myhome / korter.
 // Собственники (T-20261129-16, Дмитрий 29.11 14:12): у каждого его объекты строками (адрес, сдаёт / продаёт, цена, статус, на сайте),
 // фильтры, поиск по адресу / ЖК / телефону / имени, «уточнить объект», архив (без объекта и без ответа 30+ дней, не удаляется).
+// Подтверждение (Дмитрий 30.11 20:54): «свободна ✓ (дд.мм)» только если собственник подтвердил за 14 дней (confirmed_at),
+// иначе серым «не подтверждено с дд.мм»; фильтры «Подтверждено (14 дн.)» / «Не подтверждено»; кнопка «Подтверждено сегодня».
 import { useEffect, useMemo, useState } from "react";
 import { useLang } from "@/components/LangContext";
 import { CRM } from "@/lib/crm";
@@ -13,6 +15,13 @@ import { objectGaps, objectEmpty, lastNoteDate, siteLink, onSite, channelExtra, 
 
 const LOCALE = { ru: "ru-RU", en: "en-GB", ka: "ka-GE" };
 const STATUS_COLOR = { free: "#1a7f37", showing: "#96690c", rented: "#1F5C99", sold: "#4a5b70" };
+const CONF_DAYS = 14;
+const activeObj = (o) => !o.status || o.status === "free" || o.status === "showing";
+const confTs = (o) => { const ts = Date.parse(o?.confirmed_at || ""); return Number.isFinite(ts) ? ts : 0; };
+const confOk = (o) => { const ts = confTs(o); return ts > 0 && Date.now() - ts <= CONF_DAYS * 864e5; };
+// Дата «не подтверждено с»: последнее подтверждение, иначе последняя дата в заметках объекта (импорт Штаба), служебные строки «[разбор …]» не считаются.
+const noParseLines = (txt) => String(txt || "").split("\n").filter((l) => !/^\[разбор /.test(l)).join("\n");
+const sinceTs = (o) => confTs(o) || lastNoteDate([noParseLines(o?.notes)]) || 0;
 const pad = (n) => String(n).padStart(2, "0");
 // ISO → значение для <input type="datetime-local"> во времени браузера.
 const toLocalInput = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return ""; return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -65,7 +74,7 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
   }, [rows, q, flt, lang]);
 
   // ── Собственники: объекты строками, фильтры, архив ──
-  const OFL = ["all", "rent", "sale", "free", "rented", "site", "nosite", "check"];
+  const OFL = ["all", "rent", "sale", "conf", "noconf", "rented", "site", "nosite", "check"];
   const own = useMemo(() => {
     if (!isOwn) return null;
     const by = new Map();
@@ -74,7 +83,7 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
     const info = new Map();
     rows.forEach((r) => {
       const os = by.get(r.id) || [];
-      const last = lastNoteDate([r.notes, ...os.map((o) => o.notes), ...os.map((o) => o.confirmed_at || "")]);
+      const last = lastNoteDate([r.notes, ...os.map((o) => noParseLines(o.notes)), ...os.map((o) => o.confirmed_at || "")]);
       const archived = objs != null && (os.length === 0 || os.every(objectEmpty)) && (!last || now - last > 30 * 864e5);
       info.set(r.id, { os, archived, last });
     });
@@ -82,7 +91,8 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
       const os = info.get(r.id).os;
       if (k === "rent") return os.some((o) => o.deal === "rent" || o.deal === "daily");
       if (k === "sale") return os.some((o) => o.deal === "sale");
-      if (k === "free") return os.some((o) => !o.status || o.status === "free" || o.status === "showing");
+      if (k === "conf") return os.some((o) => activeObj(o) && confOk(o));
+      if (k === "noconf") return os.some((o) => activeObj(o) && !confOk(o));
       if (k === "rented") return os.some((o) => o.status === "rented");
       if (k === "site") return os.some(onSite);
       if (k === "nosite") return !os.some(onSite);
@@ -111,9 +121,35 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
     const g = objectGaps(o);
     return g.length ? <span style={{ color: "#fff", background: "#b42318", borderRadius: 6, padding: "1px 7px", fontSize: 12, fontWeight: 600 }}>{t("crm_ow_clarify")}: {g.map((x) => t("crm_ow_r_" + x)).join(", ")}</span> : null;
   };
+  // «Подтверждено сегодня»: ставит confirmed_at = сейчас (право CRM проверяет сервер).
+  const [conf, setConf] = useState({});   // id объекта → "busy" | "err"
+  async function confirmToday(o) {
+    setConf((c) => ({ ...c, [o.id]: "busy" }));
+    try {
+      const r = await fetch("/api/admin/crm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entity: "objects", id: o.id, data: { confirmed_at: new Date().toISOString() } }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok && j.row) {
+        const upd = { confirmed_at: j.row.confirmed_at, updated_at: j.row.updated_at };
+        setObjs((xs) => (xs ? xs.map((x) => (x.id === o.id ? { ...x, ...upd } : x)) : xs));
+        if (entity === "objects") setRows((rs) => rs.map((x) => (x.id === o.id ? { ...x, ...upd } : x)));
+        setConf((c) => { const n = { ...c }; delete n[o.id]; return n; });
+      } else setConf((c) => ({ ...c, [o.id]: "err" }));
+    } catch { setConf((c) => ({ ...c, [o.id]: "err" })); }
+  }
+  const noconfTxt = (ts) => (ts ? t("crm_ow_noconf_since").replace("{d}", fmtDate(ts)) : t("crm_ow_noconf"));
+  const confBtn = (o) => (
+    <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+      <button type="button" className="btn btn-ghost" style={{ padding: "2px 9px", fontSize: 12 }} disabled={conf[o.id] === "busy"} onClick={() => confirmToday(o)}>{conf[o.id] === "busy" ? "…" : t("crm_ow_conf_today")}</button>
+      {conf[o.id] === "err" && <span style={{ color: "#b42318", fontSize: 12 }}>{t("al_err")}</span>}
+    </span>
+  );
+
   const objLine = (o) => {
     const dealK = o.deal === "sale" ? "crm_ow_sells" : o.deal ? "crm_ow_rents" : "";
-    const st = o.status === "sold" ? t("crm_ow_sold") : o.status === "rented" ? `${t("crm_ow_rented")}${o.svobodna_s ? ` ${t("crm_ow_till")} ${fmtDate(o.svobodna_s)}` : ""}` : o.status === "showing" ? t("crm_o_status_showing") : t("crm_ow_free");
+    const act = activeObj(o), ok = act && confOk(o), since = act && !ok ? sinceTs(o) : 0;
+    const st = o.status === "sold" ? t("crm_ow_sold") : o.status === "rented" ? `${t("crm_ow_rented")}${o.svobodna_s ? ` ${t("crm_ow_till")} ${fmtDate(o.svobodna_s)}` : ""}`
+      : `${o.status === "showing" ? t("crm_o_status_showing") + " · " : ""}${ok ? `${t("crm_ow_free")} ✓ (${fmtDate(o.confirmed_at)})` : noconfTxt(since)}`;
+    const stColor = !act ? (STATUS_COLOR[o.status] || STATUS_COLOR.free) : ok ? STATUS_COLOR.free : "#8a94a3";
     const link = siteLink(o);
     const kind = [o.type && o.type !== "apartment" ? t("crm_o_type_" + o.type) : "", o.rooms, o.area != null && o.area !== "" ? `${o.area} м²` : "", o.floor ? `${o.floor} ${t("crm_ow_floor")}` : ""].filter(Boolean).join(" · ");
     return (
@@ -123,12 +159,13 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
         {o.complex && <span>{t("crm_ow_complex")} {o.complex}</span>}
         {kind && <span>{kind}</span>}
         {money(o) && <b>{money(o)}</b>}
-        <span style={{ color: STATUS_COLOR[o.status] || STATUS_COLOR.free, fontWeight: 600 }}>{st}</span>
+        <span style={{ color: stColor, fontWeight: 600 }}>{st}</span>
         {onSite(o)
           ? (link ? <a href={link} target="_blank" rel="noopener noreferrer" style={{ color: "#1a7f37", fontWeight: 600 }}>{t("crm_ow_on_site")} ↗</a> : <span style={{ color: "#1a7f37", fontWeight: 600 }}>{t("crm_ow_on_site")}</span>)
           : <span style={{ color: "var(--ink-soft)" }}>{t("crm_ow_not_site")}{o.vykladka && o.vykladka !== "published" ? ` (${t("crm_o_vykladka_" + o.vykladka)})` : ""}</span>}
-        {o.confirmed_at && <span style={{ color: "var(--ink-soft)" }}>{t("crm_ow_confirmed")} {fmtDate(o.confirmed_at)}</span>}
+        {!act && o.confirmed_at && <span style={{ color: "var(--ink-soft)" }}>{t("crm_ow_confirmed")} {fmtDate(o.confirmed_at)}</span>}
         {gapTag(o)}
+        {act && confBtn(o)}
       </div>
     );
   };
@@ -358,6 +395,8 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
                 {entity === "objects" && r.status && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>{t("crm_o_status_" + r.status)}</span>}
                 {entity === "objects" && r.vykladka && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>{t("crm_f_vykladka")}: {t("crm_o_vykladka_" + r.vykladka)}</span>}
                 {isObj && gapTag(r)}
+                {isObj && activeObj(r) && <span style={{ fontSize: 12, fontWeight: 600, color: confOk(r) ? STATUS_COLOR.free : "#8a94a3" }}>{confOk(r) ? `✓ ${t("crm_ow_confirmed")} ${fmtDate(r.confirmed_at)}` : noconfTxt(sinceTs(r))}</span>}
+                {isObj && activeObj(r) && confBtn(r)}
                 {isOwn && own && own.info.get(r.id)?.archived && <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>{t("crm_ow_archive")}</span>}
                 <button type="button" className="btn btn-ghost" style={{ marginLeft: "auto", padding: "6px 12px", fontSize: 13 }} onClick={() => open(r)}>{t("crm_edit")}</button>
               </div>
