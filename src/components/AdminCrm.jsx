@@ -207,6 +207,21 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
     }
     note(id, done ? { ok: `${t("crm_ph")}: +${done}` } : { err: why(last) });
   }
+  // T-20261130-01: «Фото из чата» — фото, скопированное в WhatsApp / Telegram Web («Копировать изображение»), берётся из буфера обмена.
+  async function photosFromChat(id) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        const files = [];
+        for (const it of items) {
+          const ty = (it.types || []).find((x) => x.startsWith("image/"));
+          if (ty) { const b = await it.getType(ty); files.push(new File([b], "chat." + (ty.split("/")[1] || "png"), { type: ty })); }
+        }
+        if (files.length) return addPhotos(id, files);
+      }
+    } catch {}
+    note(id, { err: t("crm_ph_chat_hint") });
+  }
   async function fetchPhotos(id) {
     note(id, { busy: t("crm_ph_busy") });
     try {
@@ -242,6 +257,7 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
           <label className="btn btn-ghost" style={{ ...sbtn, cursor: "pointer" }}>{t("crm_ph_add")}
             <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={(e) => { const fl = [...e.target.files]; e.target.value = ""; addPhotos(r.id, fl); }} />
           </label>
+          {ph.length < 15 && <button type="button" className="btn btn-ghost" disabled={busy} style={sbtn} title={t("crm_ph_chat_hint")} onClick={() => photosFromChat(r.id)}>{t("crm_ph_chat")}</button>}
           {hasLink && ph.length < 15 && <button type="button" className="btn btn-ghost" disabled={busy} style={sbtn} onClick={() => fetchPhotos(r.id)}>{t("crm_ph_fetch")}</button>}
           {fresh(r)
             ? <span className="cab-tag cab-tag-soft" style={{ margin: 0 }}>✓ {t("crm_confirmed")}</span>
@@ -254,7 +270,7 @@ export default function AdminCrm({ entity, rows: initial, refs = {}, sqlReady = 
             {st.url && <> · <a href={st.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--navy)", fontWeight: 600 }}>{t("crm_pub_open")} ↗</a></>}
           </div>
         )}
-        <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>{t("crm_ph_drop")}</div>
+        <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>{t("crm_ph_drop")} {t("crm_ph_chat_hint")}</div>
       </div>
     );
   };
