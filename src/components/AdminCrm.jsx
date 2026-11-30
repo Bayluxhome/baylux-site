@@ -21,7 +21,8 @@ const confTs = (o) => { const ts = Date.parse(o?.confirmed_at || ""); return Num
 const confOk = (o) => { const ts = confTs(o); return ts > 0 && Date.now() - ts <= CONF_DAYS * 864e5; };
 // Дата «не подтверждено с»: последнее подтверждение, иначе последняя дата в заметках объекта (импорт Штаба), служебные строки «[разбор …]» не считаются.
 const noParseLines = (txt) => String(txt || "").split("\n").filter((l) => !/^\[разбор /.test(l)).join("\n");
-const sinceTs = (o) => confTs(o) || lastNoteDate([noParseLines(o?.notes)]) || 0;
+// Даты из будущего («свободна с 01.12») не считаются: потолок = сейчас.
+const sinceTs = (o) => confTs(o) || lastNoteDate([noParseLines(o?.notes)], new Date(Date.now() - 864e5)) || 0;
 const pad = (n) => String(n).padStart(2, "0");
 // ISO → значение для <input type="datetime-local"> во времени браузера.
 const toLocalInput = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return ""; return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
