@@ -260,6 +260,7 @@ export async function runCollection(input, ctx) {
 // Объявление собственника через Tati (T-20261128-06): модель собирает поля, сервер проверяет и
 // отдаёт карточку-черновик в ответ чата. В базу здесь НИЧЕГО не пишется: публикация идёт обычным
 // /api/add-listing после подтверждения (входа) посетителя, с теми же лимитами и модерацией.
+const NO_NAME = /^(нет|нету|без названия|нет названия|не знаю|no|none|no name|-|—|არა|არ აქვს)$/i;
 const OWNER_TYPES = { apartment: "Квартира", studio: "Студия", house: "Дом", commercial: "Коммерция", office: "Офис", land: "Участок", garage: "Гараж" };
 export function runOwnerDraft(input, ctx) {
   const deal = ["rent", "sale", "daily"].includes(input.deal) ? input.deal : null;
@@ -289,8 +290,23 @@ export function runOwnerDraft(input, ctx) {
     description: String(input.description || "").trim().slice(0, 1500),
     condition: normCondition(input.condition) || "", // состояние: каркас / с ремонтом (T-20261129-11)
     seller_type: input.seller_type === "agent" ? "agent" : input.seller_type === "owner" ? "owner" : "", // собственник / агент (T-20261129-04)
+    // T-20261201-01: название дома/ЖК («нет» = без названия), животные и дети для аренды/посуточно.
+    complex: NO_NAME.test(String(input.complex || "").trim()) ? "" : String(input.complex || "").trim().slice(0, 80),
+    complex_asked: !!String(input.complex || "").trim(),
+    pets: input.pets === "yes" || input.pets === "no" ? input.pets : "",
+    kids: input.kids === "yes" || input.kids === "no" ? input.kids : "",
   };
-  return { ok: true, note: "Карточка объявления показана посетителю под твоим ответом. Коротко скажи: проверьте карточку, добавьте фото и подтвердите номер кнопкой под ней. Не говори, что объявление уже опубликовано. Телефон текстом не проси." };
+  const d = ctx.ownerDraft;
+  if (d.pets === "yes" && !d.amenities.includes("Можно с животными")) d.amenities.push("Можно с животными");
+  if (d.kids === "yes" && !d.amenities.includes("Можно с детьми")) d.amenities.push("Можно с детьми");
+  if (d.pets === "no") d.amenities = d.amenities.filter((a) => a !== "Можно с животными");
+  if (d.kids === "no") d.amenities = d.amenities.filter((a) => a !== "Можно с детьми");
+  const ask = [];
+  if (!d.complex_asked) ask.push("как называется дом или ЖК (можно «нет названия»), передай в complex");
+  if (deal !== "sale" && !d.pets) ask.push("можно ли с животными, передай в pets");
+  if (deal !== "sale" && !d.kids) ask.push("можно ли с детьми, передай в kids");
+  const more = ask.length ? ` Под карточкой в этом же ответе спроси: ${ask.join("; ")}. Потом вызови инструмент снова с ответом.` : "";
+  return { ok: true, note: "Карточка объявления показана посетителю под твоим ответом. Коротко скажи: проверьте карточку и точку на карте, добавьте фото и подтвердите номер кнопкой под ней. Не говори, что объявление уже опубликовано. Телефон текстом не проси." + more };
 }
 
 const TYPE_BY_DEAL = { rent: "rent", daily: "daily" };

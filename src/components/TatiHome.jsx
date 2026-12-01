@@ -8,6 +8,7 @@
 //   count — число объектов на сайте; lab — скрытая страница /admin/tati-lab: объявления создаются с is_test,
 //   заявки помечаются словом ТЕСТ.
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useLang } from "@/components/LangContext";
 import { withLang } from "@/lib/i18nPath";
@@ -16,6 +17,8 @@ import { compressImage } from "@/lib/imageCompress";
 import AppInstall from "@/components/AppInstall";
 import AppPush from "@/components/AppPush";
 import { liveSupported, createAudioCtx, startLive } from "@/lib/sttLive";
+// T-20261201-01: точка на карте в карточке-черновике (та же карта, что в форме /add); грузится только при черновике.
+const MapPicker = dynamic(() => import("@/components/MapPicker"), { ssr: false });
 
 const HIST_KEY = "bxChatHist";
 const DRAFT_KEY = "bxTatiDraft";
@@ -113,7 +116,9 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [hint, setHint] = useState("");
   const [live, setLive] = useState(null);   // живая расшифровка: { fin, part }, пока идёт запись
   const [vbar, setVbar] = useState(false);  // кнопки «Отправить / Стереть» после голоса
-  const [photos, setPhotos] = useState([]); // [{ file, url }]
+  const [photos, setPhotos] = useState([]); // [{ file, url, cover }] cover = собственник сам отметил обложку
+  const [geo, setGeo] = useState(null);     // точка черновика { lat, lng, key, manual } (T-20261201-01)
+  const [geoBusy, setGeoBusy] = useState(false);
   const [draft, setDraft] = useState(null);
   const [book, setBook] = useState(null);   // { cards, pick, name, phone, state }
   const [auth, setAuth] = useState(null);   // { in, name }
@@ -422,6 +427,24 @@ export default function TatiHome({ count = 0, lab = false }) {
     if (!draft) { if (mode !== "let" && mode !== "sell") setMode("let"); setHint(t("th_photo_hint")); }
   }
   function removePhoto(i) { setPhotos((cur) => { const x = cur[i]; if (x) URL.revokeObjectURL(x.url); return cur.filter((_, k) => k !== i); }); }
+  function setCover(i) { setPhotos((cur) => cur.map((p, k) => ({ ...p, cover: k === i ? !p.cover : false }))); }
+
+  // ── Точка на карте по адресу черновика (T-20261201-01): тот же геокодер MapTiler, что в форме /add. ──
+  const geoKey = draft ? [draft.address, draft.city].filter(Boolean).join(", ") : "";
+  useEffect(() => {
+    if (!geoKey) { setGeo(null); return; }
+    if (geo && geo.key === geoKey) return; // адрес не менялся: точку (в том числе поправленную вручную) не трогаем
+    const key = process.env.NEXT_PUBLIC_MAPTILER_KEY;
+    if (!key) return;
+    let off = false;
+    setGeoBusy(true);
+    fetch(`https://api.maptiler.com/geocoding/${encodeURIComponent(geoKey + ", Georgia")}.json?key=${key}&limit=1&country=ge`)
+      .then((r) => r.json())
+      .then((j) => { const c = j?.features?.[0]?.center; if (!off) setGeo(Array.isArray(c) && c.length === 2 ? { lat: c[1], lng: c[0], key: geoKey, manual: false } : { key: geoKey, none: true }); })
+      .catch(() => { if (!off) setGeo({ key: geoKey, none: true }); })
+      .finally(() => { if (!off) setGeoBusy(false); });
+    return () => { off = true; };
+  }, [geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Подтверждение через бота Telegram (тот же механизм, что вход в кабинет) ──
   async function checkLogin() {
@@ -463,18 +486,29 @@ export default function TatiHome({ count = 0, lab = false }) {
     setPub({ state: "busy", msg: "" });
     try {
       const urls = [], hashes = [];
-      for (const p of photos.slice(0, MAX_PHOTOS)) {
+      // Обложка (T-20261201-01): отмеченную собственником ставим первой; иначе выберет модель после загрузки.
+      const own = photos.findIndex((p) => p.cover);
+      const list = own > 0 ? [photos[own], ...photos.filter((_, k) => k !== own)] : photos;
+      for (const p of list.slice(0, MAX_PHOTOS)) {
         const hash = await sha256Hex(p.file);
         const blob = await compressImage(p.file, { maxDim: 1600, targetKB: 200, watermark: true });
         const fd = new FormData(); fd.append("photo", blob, "photo.jpg");
         const j = await fetch("/api/upload-photo", { method: "POST", body: fd }).then((r) => r.json()).catch(() => ({}));
         if (j.ok && j.url) { urls.push(j.url); hashes.push(hash); }
       }
-      const about = [draft.description, draft.term ? `${t("th_d_term")}: ${draft.term}` : "", draft.available_from ? `${t("th_d_from")}: ${draft.available_from}` : ""].filter(Boolean).join("\n");
+      if (own < 0 && urls.length > 1) {
+        const c = await fetch("/api/tati/cover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photos: urls }) }).then((r) => r.json()).catch(() => ({}));
+        const i = Number.isInteger(c?.cover) ? c.cover : -1;
+        if (i > 0 && i < urls.length) { urls.unshift(urls.splice(i, 1)[0]); hashes.unshift(hashes.splice(i, 1)[0]); }
+      }
+      const rules = [draft.pets === "no" ? t("th_d_pets_no") : "", draft.kids === "no" ? t("th_d_kids_no") : ""].filter(Boolean).join(", ");
+      const about = [draft.description, rules, draft.term ? `${t("th_d_term")}: ${draft.term}` : "", draft.available_from ? `${t("th_d_from")}: ${draft.available_from}` : ""].filter(Boolean).join("\n");
       const payload = {
         deal: draft.deal, type: draft.type, city: draft.city, address: draft.address, price: String(draft.price), currency: draft.currency,
         rooms: String(draft.rooms ?? ""), area: String(draft.area || ""), floor: draft.floor || "", about, amenities: draft.amenities || [], condition: draft.condition || "",
         contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: draft.seller_type === "agent" ? "agent" : "owner", ...(lab ? { isTest: true } : {}),
+        complex: draft.complex || "", noCommission: draft.seller_type !== "agent", // собственник сам = без комиссии
+        ...(geo && typeof geo.lat === "number" && geo.key === geoKey ? { lat: geo.lat, lng: geo.lng } : {}),
       };
       const r = await fetch("/api/add-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
@@ -701,7 +735,9 @@ export default function TatiHome({ count = 0, lab = false }) {
                     <strong>{fmtPrice(draft)}</strong>
                   </div>
                   <div className="th-d-line">{[typeLabel(lang, draft.type), draft.type !== "Студия" && draft.rooms ? `${draft.rooms} ${t("rooms_short")}` : "", draft.area ? `${draft.area} ${t("sqm")}` : "", draft.floor ? `${draft.floor} ${t("th_d_floor")}` : ""].filter(Boolean).join(" · ")}</div>
-                  <div className="th-d-line">{[draft.address, draft.city].filter(Boolean).join(", ")}</div>
+                  <div className="th-d-line">{[draft.complex ? `${t("th_d_complex")} ${draft.complex}` : "", draft.address, draft.city].filter(Boolean).join(", ")}</div>
+                  {(draft.pets === "no" || draft.kids === "no") && <div className="th-d-line">{[draft.pets === "no" ? t("th_d_pets_no") : "", draft.kids === "no" ? t("th_d_kids_no") : ""].filter(Boolean).join(", ")}</div>}
+                  {draft.seller_type !== "agent" && <div className="th-d-line"><span className="th-d-nocom">{t("th_d_nocom")}</span></div>}
                   {draft.term && <div className="th-d-line">{t("th_d_term")}: {draft.term}</div>}
                   {draft.available_from && <div className="th-d-line">{t("th_d_from")}: {draft.available_from}</div>}
                   {draft.condition && <div className="th-d-line">{t("cond_" + draft.condition)}</div>}
@@ -716,13 +752,17 @@ export default function TatiHome({ count = 0, lab = false }) {
                     </>
                   ) : (
                     <>
+                      <div className="th-d-map">
+                        <MapPicker point={geo && typeof geo.lat === "number" ? { lat: geo.lat, lng: geo.lng } : null} onPick={(lat, lng) => setGeo({ lat, lng, key: geoKey, manual: true })} />
+                        <p className="th-soft">{geoBusy ? t("th_d_map_load") : geo && typeof geo.lat === "number" ? t("th_d_map") : t("th_d_map_none")}</p>
+                      </div>
                       <div className="th-d-ph">
                         {photos.map((p, i) => (
-                          <span key={p.url}><img src={p.url} alt="" /><button type="button" aria-label={t("th_d_remove")} onClick={() => removePhoto(i)}>×</button></span>
+                          <span key={p.url} className={p.cover ? "th-d-cov" : ""}><img src={p.url} alt="" /><button type="button" aria-label={t("th_d_remove")} onClick={() => removePhoto(i)}>×</button><button type="button" className="th-d-star" aria-label={t("th_d_cover_set")} aria-pressed={!!p.cover} onClick={() => setCover(i)}>★</button>{p.cover && <em>{t("th_d_cover")}</em>}</span>
                         ))}
                         {photos.length < MAX_PHOTOS && <button type="button" className="th-d-add" onClick={() => fileRef.current?.click()}>+ {t("th_d_add")}</button>}
                       </div>
-                      {photos.length === 0 && <p className="th-soft">{t("th_d_nophoto")}</p>}
+                      {photos.length === 0 ? <p className="th-soft">{t("th_d_nophoto")}</p> : photos.length > 1 && <p className="th-soft">{t("th_d_cover_hint")}</p>}
                       {auth && auth.in && (
                         <label>{t("th_d_phone")}<input value={phone} onChange={(e) => { setPhone(e.target.value); if (pub.state === "err") setPub({ state: "idle", msg: "" }); }} placeholder="+995 5XX XX XX XX" autoComplete="tel" inputMode="tel" maxLength={20} /></label>
                       )}

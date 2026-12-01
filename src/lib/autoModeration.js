@@ -30,6 +30,19 @@ export const REASON_RU = {
   dup_parser: "есть копия с парсинга — опубликован собственник, копия снята",
 };
 
+// T-20261201-01 (Дмитрий 01.12): та же квартира у того же владельца, но другой тип сделки
+// (аренда / посуточно / продажа) — не дубль. Владелец тот же = совпал Telegram id, email или телефон.
+const DUP_COLS = "id,batch_id,source_url,deal,tg_user_id,owner_email,phone";
+function sameOwner(a, b) {
+  if (a.tg_user_id != null && b.tg_user_id != null && String(a.tg_user_id) === String(b.tg_user_id)) return true;
+  if (a.owner_email && b.owner_email && String(a.owner_email).toLowerCase() === String(b.owner_email).toLowerCase()) return true;
+  const ph = (x) => String(x || "").replace(/\D/g, "").slice(-9);
+  return ph(a.phone).length === 9 && ph(a.phone) === ph(b.phone);
+}
+function notOwnOtherDeal(data, row) {
+  return (data || []).filter((d) => !(row.deal && d.deal && d.deal !== row.deal && sameOwner(d, row)));
+}
+
 // row — строка listings ДО вставки (или после, тогда excludeId = её id).
 export async function moderationVerdict(row, excludeId = null) {
   const reasons = [];
@@ -43,22 +56,24 @@ export async function moderationVerdict(row, excludeId = null) {
     try {
       const hashes = Array.isArray(row.photo_hashes) ? row.photo_hashes.filter(Boolean) : [];
       if (hashes.length) {
-        let q = supa.from("listings").select("id,batch_id,source_url").overlaps("photo_hashes", hashes).in("status", ["approved", "pending"]).limit(10);
+        let q = supa.from("listings").select(DUP_COLS).overlaps("photo_hashes", hashes).in("status", ["approved", "pending"]).limit(10);
         if (excludeId) q = q.neq("id", excludeId);
         const { data } = await q;
-        if (data && data.length) { reasons.push("dup_photo"); dupRows.push(...data); }
+        const real = notOwnOtherDeal(data, row);
+        if (real.length) { reasons.push("dup_photo"); dupRows.push(...real); }
       }
       if (!reasons.includes("dup_photo") && row.building_name && Number(row.area) > 0) {
         // 24.11: мягче — тот же адрес (без регистра) + комнаты + площадь ±1 м², цена может отличаться
         // (переподача с новой ценой — тоже дубль); сравниваем только с живыми (approved/pending), не со снятыми.
         const a = Number(row.area);
-        let q = supa.from("listings").select("id,batch_id,source_url")
+        let q = supa.from("listings").select(DUP_COLS)
           .ilike("building_name", String(row.building_name).trim().replace(/[%_]/g, ""))
           .gte("area", a - 1).lte("area", a + 1)
           .eq("rooms", Number(row.rooms) || 0).in("status", ["approved", "pending"]).limit(10);
         if (excludeId) q = q.neq("id", excludeId);
         const { data } = await q;
-        if (data && data.length) { reasons.push("dup_fields"); dupRows.push(...data); }
+        const real = notOwnOtherDeal(data, row);
+        if (real.length) { reasons.push("dup_fields"); dupRows.push(...real); }
       }
     } catch (e) {
       // Проверка дублей не удалась — безопасный вариант: на ручную модерацию.
@@ -107,18 +122,25 @@ export async function publishApproved(id) {
   if (!row.batch_id && !row.source_url) {
     try {
       const ids = new Set();
+      const why = {}; // А5 (аудит 29.11): что снято и почему — в auto_mod_log
       const hashes = Array.isArray(row.photo_hashes) ? row.photo_hashes.filter(Boolean) : [];
       if (hashes.length) {
-        const { data } = await supa.from("listings").select("id").overlaps("photo_hashes", hashes).eq("status", "approved").not("batch_id", "is", null).neq("id", id).limit(20);
-        (data || []).forEach((d) => ids.add(d.id));
+        const { data } = await supa.from("listings").select("id").overlaps("photo_hashes", hashes).eq("status", "approved").eq("deal", row.deal).not("batch_id", "is", null).neq("id", id).limit(20);
+        (data || []).forEach((d) => { ids.add(d.id); why[d.id] = "photo"; });
       }
       if (row.building_name && Number(row.area) > 0) {
         const a = Number(row.area);
         const { data } = await supa.from("listings").select("id").ilike("building_name", String(row.building_name).trim().replace(/[%_]/g, ""))
-          .gte("area", a - 1).lte("area", a + 1).eq("rooms", Number(row.rooms) || 0).eq("status", "approved").not("batch_id", "is", null).neq("id", id).limit(20);
-        (data || []).forEach((d) => ids.add(d.id));
+          .gte("area", a - 1).lte("area", a + 1).eq("rooms", Number(row.rooms) || 0).eq("status", "approved").eq("deal", row.deal).not("batch_id", "is", null).neq("id", id).limit(20);
+        (data || []).forEach((d) => { ids.add(d.id); why[d.id] = why[d.id] ? why[d.id] + "+fields" : "fields"; });
       }
-      if (ids.size) await supa.from("listings").update({ status: "rejected" }).in("id", [...ids]);
+      if (ids.size) {
+        await supa.from("listings").update({ status: "rejected" }).in("id", [...ids]);
+        const rows = [...ids].map((x) => ({ listing_id: x, mode: "owner_dedupe", decision: "removed", reasons: [`копия объявления собственника ${id}`, why[x] === "photo" ? "те же фото" : why[x] === "fields" ? "тот же адрес, комнаты, площадь ±1" : "те же фото и адрес"], ai: { owner_listing: id, by: why[x] } }));
+        const { error: le } = await supa.from("auto_mod_log").insert(rows);
+        if (le) console.error("auto_mod_log owner_dedupe:", le.message, JSON.stringify(rows.map((r) => r.listing_id)));
+        else console.log("owner dedupe removed:", id, [...ids].join(","));
+      }
     } catch (e) { console.error("owner dedupe:", e?.message); }
   }
   try {

@@ -127,3 +127,45 @@ export async function photoVerdict(photos, opts = {}) {
     return ["ai_error"];
   }
 }
+
+// T-20261201-01: обложка объявления от Tati. Одна проверка всех фото (до 8) при отправке:
+// модель называет, что на каждом фото, и выбирает лучшее для обложки. Санузел, коридор, подъезд никогда не обложка.
+// Возвращает индекс в исходном списке или null (нет ключа, сбой, нет подходящего фото): тогда порядок не меняем.
+const COVER_PROMPT = `You see photos of one property listing, numbered from 0 in the order given. For each photo name what it shows: living (living room, bedroom, studio room), kitchen, view (view from window or balcony, sea, city), bathroom (bathroom, toilet, shower), corridor (hallway, entrance area inside), entrance (building entrance, stairs, lift, facade, yard), other. Then choose the best cover photo for the listing: a bright, tidy living room or room first, then kitchen, then view. Never choose bathroom, corridor or entrance. Answer strictly JSON: {"kinds":["living",...],"best":0}`;
+const COVER_RANK = { living: 0, kitchen: 1, view: 2, other: 3 };
+export async function pickCover(photos) {
+  const list = (Array.isArray(photos) ? photos : []).filter(Boolean).slice(0, 8);
+  if (!LZ_KEY || list.length < 2) return null;
+  const got = await Promise.all(list.map((u) => toB64(u).catch(() => null)));
+  const idx = got.map((b, i) => (b ? i : -1)).filter((i) => i >= 0);
+  if (idx.length < 2) return null;
+  const ctrl = new AbortController();
+  const tm = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await fetch("https://api.laozhang.ai/v1/chat/completions", {
+      method: "POST", signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${LZ_KEY}` },
+      body: JSON.stringify({ model: LZ_MODEL, temperature: 0, messages: [{ role: "user", content: [
+        { type: "text", text: COVER_PROMPT },
+        ...idx.map((i) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${got[i]}` } })),
+      ] }] }),
+    });
+    const j = await r.json().catch(() => null);
+    const text = j?.choices?.[0]?.message?.content;
+    if (!r.ok || typeof text !== "string") { console.error("cover:", r.status, j?.error?.message || "no content"); return null; }
+    const m = text.match(/\{[\s\S]*\}/);
+    const a = m ? JSON.parse(m[0]) : null;
+    const kinds = Array.isArray(a?.kinds) ? a.kinds.map((k) => String(k || "").toLowerCase()) : [];
+    let best = Number.isInteger(a?.best) && a.best >= 0 && a.best < idx.length ? a.best : -1;
+    // Страховка: если модель выбрала санузел/коридор/подъезд — берём лучшее по типу (гостиная → кухня → вид → прочее).
+    if (best < 0 || !(kinds[best] in COVER_RANK)) {
+      best = -1;
+      let rank = 99;
+      kinds.forEach((k, i) => { if (k in COVER_RANK && COVER_RANK[k] < rank) { rank = COVER_RANK[k]; best = i; } });
+    }
+    return best >= 0 ? idx[best] : null;
+  } catch (e) {
+    console.error("cover:", e?.message || e);
+    return null;
+  } finally { clearTimeout(tm); }
+}
