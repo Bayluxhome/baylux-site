@@ -753,7 +753,8 @@ export default function TatiHome({ count = 0, lab = false }) {
                   ) : (
                     <>
                       <div className="th-d-map">
-                        <MapPicker point={geo && typeof geo.lat === "number" ? { lat: geo.lat, lng: geo.lng } : null} onPick={(lat, lng) => setGeo({ lat, lng, key: geoKey, manual: true })} />
+                        {/* Карта создаётся, когда адрес уже найден: MapPicker берёт стартовую точку только при создании (key = адрес). */}
+                        {geo && geo.key === geoKey && !geoBusy && <MapPicker key={geoKey} point={typeof geo.lat === "number" ? { lat: geo.lat, lng: geo.lng } : null} onPick={(lat, lng) => setGeo({ lat, lng, key: geoKey, manual: true })} />}
                         <p className="th-soft">{geoBusy ? t("th_d_map_load") : geo && typeof geo.lat === "number" ? t("th_d_map") : t("th_d_map_none")}</p>
                       </div>
                       <div className="th-d-ph">
