@@ -22,6 +22,9 @@ const MapPicker = dynamic(() => import("@/components/MapPicker"), { ssr: false }
 
 const HIST_KEY = "bxChatHist";
 const DRAFT_KEY = "bxTatiDraft";
+// T-20261201-01 п.9: отправленное из чата объявление (24 ч). Повторная карточка той же квартиры = правка, не новое.
+const SENT_KEY = "bxTatiSent";
+const normA = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9ა-ჰ]+/g, "");
 const HIST_TTL = 7 * 24 * 3600 * 1000;
 const MODES = ["rent", "buy", "let", "sell"];
 const SR_LANG = { ru: "ru-RU", en: "en-US", ka: "ka-GE" };
@@ -120,6 +123,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   const [geo, setGeo] = useState(null);     // точка черновика { lat, lng, key, manual } (T-20261201-01)
   const [geoBusy, setGeoBusy] = useState(false);
   const [draft, setDraft] = useState(null);
+  const [sent, setSent] = useState(null);
   const [book, setBook] = useState(null);   // { cards, pick, name, phone, state }
   const [auth, setAuth] = useState(null);   // { in, name }
   const [phone, setPhone] = useState("");
@@ -155,6 +159,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     window.dispatchEvent(new CustomEvent("bx:tati-home", { detail: true }));
     const h = loadHist();
     if (h) { conv.current = h.id; setMsgs(h.msgs); }
+    try { const s = JSON.parse(localStorage.getItem(SENT_KEY) || "null"); if (s && s.id && Date.now() - (s.ts || 0) < 864e5) setSent(s); } catch { /* нет записи */ }
     try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (d && d.deal && Date.now() - (d.ts || 0) < HIST_TTL) { setDraft(d); setMode(d.deal === "sale" ? "sell" : "let"); } } catch { /* нет черновика */ }
     loaded.current = true;
     fetch("/api/me?phone=1", { cache: "no-store" }).then((r) => r.json()).then((j) => { setAuth({ in: !!j.in, name: j.name || "", tg: !!j.tg }); gotPhone(j.phone); }).catch(() => setAuth({ in: false, name: "" }));
@@ -278,7 +283,9 @@ export default function TatiHome({ count = 0, lab = false }) {
 
   function fresh() {
     if (busy) return;
-    conv.current = ""; setMsgs([]); setInput(""); setDraft(null); setBook(null); setPub({ state: "idle", msg: "" });
+    conv.current = ""; setMsgs([]); setInput(""); setDraft(null); setSent(null);
+    try { localStorage.removeItem(SENT_KEY); } catch { /* нет localStorage */ }
+    setBook(null); setPub({ state: "idle", msg: "" });
     closeFull();
     try { localStorage.removeItem(HIST_KEY); } catch { /* нет localStorage */ }
   }
@@ -310,7 +317,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     try {
       const r = await fetch("/api/chat", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ conversationId: conv.current || undefined, messages: next.slice(-20).map((m) => ({ role: m.role, content: m.content })), lang, home: true, mode }),
+        body: JSON.stringify({ conversationId: conv.current || undefined, messages: next.slice(-20).map((m) => ({ role: m.role, content: m.content })), lang, home: true, mode, ...(sent ? { ownerSent: true } : {}) }),
       });
       const j = await r.json().catch(() => ({}));
       if (j.conversationId) conv.current = j.conversationId;
@@ -430,6 +437,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   function setCover(i) { setPhotos((cur) => cur.map((p, k) => ({ ...p, cover: k === i ? !p.cover : false }))); }
 
   // ── Точка на карте по адресу черновика (T-20261201-01): тот же геокодер MapTiler, что в форме /add. ──
+  const isUpd = !!(draft && sent && !lab && sent.deal === draft.deal && normA(sent.addr) === normA(draft.address));
   const geoKey = draft ? [draft.address, draft.city].filter(Boolean).join(", ") : "";
   useEffect(() => {
     if (!geoKey) { setGeo(null); return; }
@@ -506,14 +514,15 @@ export default function TatiHome({ count = 0, lab = false }) {
       const payload = {
         deal: draft.deal, type: draft.type, city: draft.city, address: draft.address, price: String(draft.price), currency: draft.currency,
         rooms: String(draft.rooms ?? ""), area: String(draft.area || ""), floor: draft.floor || "", about, amenities: draft.amenities || [], condition: draft.condition || "",
-        contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: draft.seller_type === "agent" ? "agent" : "owner", ...(lab ? { isTest: true } : {}),
+        contact: ph, photos: urls, photo_hashes: hashes, lang, sellerType: draft.seller_type === "agent" ? "agent" : "owner", ...(lab ? { isTest: true } : {}), ...(isUpd ? { updateId: sent.id } : {}),
         complex: draft.complex || "", noCommission: draft.seller_type !== "agent", // собственник сам = без комиссии
         ...(geo && typeof geo.lat === "number" && geo.key === geoKey ? { lat: geo.lat, lng: geo.lng } : {}),
       };
       const r = await fetch("/api/add-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (j.ok) {
-        setPub({ state: "done", msg: j.test ? t("th_d_ok_test") : j.status === "approved" ? t("th_d_ok") : t("th_d_ok_pending") });
+        setPub({ state: "done", msg: j.test ? t("th_d_ok_test") : j.updated ? t("th_d_updated") : j.status === "approved" ? t("th_d_ok") : t("th_d_ok_pending") });
+        if (!j.test && j.id) { const s = { id: j.id, deal: draft.deal, addr: draft.address, ts: Date.now() }; setSent(s); try { localStorage.setItem(SENT_KEY, JSON.stringify(s)); } catch { /* нет localStorage */ } }
         photos.forEach((p) => URL.revokeObjectURL(p.url)); setPhotos([]);
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* нет localStorage */ }
       } else if (j.error === "auth") { setAuth({ in: false, name: "" }); setPub({ state: "idle", msg: "" }); }
@@ -744,6 +753,7 @@ export default function TatiHome({ count = 0, lab = false }) {
                   {draft.amenities?.length > 0 && <div className="th-d-line">{draft.amenities.join(", ")}</div>}
                   {draft.description && <p>{draft.description}</p>}
                   <p className="th-soft">{t("th_d_hint")}</p>
+                  {isUpd && pub.state !== "done" && <p className="th-soft">{t("th_d_upd_note")}</p>}
 
                   {pub.state === "done" ? (
                     <>
@@ -775,7 +785,7 @@ export default function TatiHome({ count = 0, lab = false }) {
                         <>
                           <p className="th-soft">{t("th_d_in")} {auth.name || "✓"}</p>
                           <div className="th-acts">
-                            <button type="button" className="th-gold" onClick={publish} disabled={pub.state === "busy"}>{pub.state === "busy" ? t("th_d_busy") : lab ? t("th_d_publish_test") : t("th_d_publish")}</button>
+                            <button type="button" className="th-gold" onClick={publish} disabled={pub.state === "busy"}>{pub.state === "busy" ? t("th_d_busy") : lab ? t("th_d_publish_test") : isUpd ? t("th_d_update") : t("th_d_publish")}</button>
                             {auth.tg && !(phoneOk && gePhone(phone) === phoneOk) && <button type="button" className="th-plain" onClick={confirmTg} disabled={pub.state === "wait" || pub.state === "busy"}>{t("th_d_phone_confirm")}</button>}
                           </div>
                           {pub.state === "wait" && <p className="th-soft" role="status">{t("th_d_wait")} {botUrl && <a className="th-link" href={botUrl} target="_blank" rel="noopener noreferrer">{t("th_d_open")}</a>}</p>}

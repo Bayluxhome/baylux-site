@@ -8,6 +8,7 @@ import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModer
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { pushStaff, pushMsg } from "@/lib/push";
 import { cleanPhotoList, isOurPhotoUrl } from "@/lib/photoStore";
+import { textVerdict } from "@/lib/contentCheck";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,6 +55,63 @@ function modButtons(id) {
     [{ text: "📍 Исправить гео", callback_data: `eg:${id}` }, { text: "✏️ Редактировать текст", callback_data: `et:${id}` }],
   ] };
 }
+
+// T-20261201-01 п.9 (Дмитрий 01.12): защита от двойной подачи. Тот же владелец + тот же адрес + та же сделка
+// за последние 24 ч (или updateId из чата Tati при той же сделке) = правка существующего объявления, а не новое.
+const normAddr = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/\[тест\]/g, "").replace(/[^a-zа-я0-9ა-ჰ]+/g, "");
+async function findRecentSame(session, row, updateId) {
+  try {
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    let q = supa.from("listings").select("*").gte("created_at", since).in("status", ["approved", "pending"]).eq("deal", row.deal)
+      .order("created_at", { ascending: false }).limit(20);
+    q = session.id != null ? q.eq("tg_user_id", session.id) : q.eq("owner_email", session.email);
+    const { data, error } = await q;
+    if (error || !data) return null;
+    const list = data.filter((r) => r.is_test !== true && !r.batch_id && !r.source_url);
+    if (updateId) { const hit = list.find((r) => String(r.id) === String(updateId)); if (hit) return hit; }
+    const key = normAddr(row.building_name);
+    return key ? list.find((r) => normAddr(r.building_name) === key) || null : null;
+  } catch (e) { console.error("same listing check:", e?.message); return null; }
+}
+async function mergeInto(prev, row, { canMod, lang }) {
+  const photos = [...(Array.isArray(prev.photos) ? prev.photos : [])];
+  for (const u of row.photos) if (!photos.includes(u) && photos.length < 15) photos.push(u);
+  const hashes = [...new Set([...(Array.isArray(prev.photo_hashes) ? prev.photo_hashes : []), ...row.photo_hashes])].slice(0, 20);
+  const amenities = [...new Set([prev.amenities, row.amenities].flatMap((s) => String(s || "").split(",")).map((s) => s.trim()).filter(Boolean))].join(", ");
+  const about = String(row.about || "").trim() ? row.about : (prev.about || "");
+  const upd = {
+    building_name: row.building_name, district: row.district, type: row.type,
+    kind: row.complex || prev.complex ? "complex" : row.kind,
+    lat: row.lat ?? prev.lat ?? null, lng: row.lng ?? prev.lng ?? null,
+    rooms: row.type === "Студия" ? 0 : (row.rooms || prev.rooms || 0), area: row.area || prev.area || 0,
+    floor: row.floor && row.floor !== "—" ? row.floor : (prev.floor || "—"),
+    complex: row.complex || prev.complex || "", condition: row.condition || prev.condition || null,
+    seller_type: row.seller_type || prev.seller_type || null, no_commission: !!(row.no_commission || prev.no_commission),
+    price: row.price || prev.price, price_num: row.price_num ?? prev.price_num, currency: row.currency, per: row.per,
+    amenities, about, photos, photo_hashes: hashes, contact: row.contact, phone: row.phone,
+  };
+  if (about !== (prev.about || "")) { upd["desc_" + lang] = about; for (const l of ["ru", "en", "ka"]) if (l !== lang) upd["desc_" + l] = null; }
+  if (upd.building_name !== prev.building_name) { upd["name_" + lang] = upd.building_name; for (const l of ["ru", "en", "ka"]) if (l !== lang) upd["name_" + l] = null; }
+  if (row.phone_verified !== undefined) upd.phone_verified = row.phone_verified;
+  let reasons = [], status = "approved";
+  if (!canMod) {
+    if (prev.status === "approved" && !row.photos.length) reasons = textVerdict(about, upd.building_name, upd.complex); // без новых фото: только текст
+    else reasons = (await moderationVerdict({ ...prev, ...upd }, prev.id)).reasons;
+    if (!(await moderationOk(reasons))) status = "pending";
+  }
+  const { error } = await supa.from("listings").update({ ...upd, status }).eq("id", prev.id);
+  if (error) { console.error("merge listing:", error.message); return Response.json({ ok: false }); }
+  if (status === "approved") { try { await publishApproved(prev.id); } catch (e) { console.error("merge publish:", e?.message); } }
+  if (ADMIN && TOKEN) {
+    const st = status === "approved" ? "✅ на сайте" : `⏳ на модерации${reasons.length ? " · " + esc(reasonsText(reasons)) : ""}`;
+    const text = `✏️ <b>Объявление дополнено автором</b> (повторная подача той же квартиры за 24 ч, новое не создано)\n${DEAL_RU[prev.deal] || ""} · ${esc(upd.type)}\n🏠 ${esc(upd.building_name)}\n💰 ${esc(upd.price)}\n📷 ${photos.length} фото\nСтатус: ${st}\n🆔 ${prev.id}`;
+    await tg("sendMessage", { chat_id: ADMIN, text, parse_mode: "HTML", disable_web_page_preview: true, ...(status === "pending" ? { reply_markup: modButtons(prev.id) } : {}) }).catch(() => {});
+  }
+  if (!canMod && status === "pending" && prev.status !== "pending") await pushStaff("moderate", pushMsg.moderation({ id: prev.id, building_name: upd.building_name, price: upd.price }));
+  return Response.json({ ok: true, status, id: prev.id, updated: true, photos: photos.length });
+}
+const BLOCK_MERGE = new Set(["nsfw", "bad_text", "repeat", "foreign_wm", "dup_photo", "dup_fields", "ai_error"]);
+async function moderationOk(reasons) { return !reasons.some((r) => BLOCK_MERGE.has(r)); }
 
 export async function POST(req) {
   const session = verifySession(cookies().get("bx_session")?.value);
@@ -132,6 +190,11 @@ export async function POST(req) {
       if (!pvErr) { phoneVerified = !!pv?.phone_verified && pv.phone_verified === phone; row.phone_verified = phoneVerified; }
     } catch (e) { console.error("phone_verified:", e?.message); }
   }
+  // T-20261201-01 п.9: повторная подача той же квартиры за 24 ч = правка существующего объявления.
+  if (!isTest && !b.managed && (session.id != null || session.email)) {
+    const prev = await findRecentSame(session, row, b.updateId);
+    if (prev) return mergeInto(prev, row, { canMod, lang });
+  }
   // Автопубликация (20.10.2026): без подозрений на дубль/мусор — сразу на сайт; иначе — модератору.
   // Заявка «взять в управление Baylux» всегда идёт через модератора (флаг ставит админ).
   let verdict = { approve: false, reasons: [] };
@@ -194,5 +257,5 @@ export async function POST(req) {
   }
   // Приложение админки (T-20261129-06): новое объявление ждёт модерации → уведомление сотрудникам с правом «Модерация».
   if (!canMod && row.status === "pending") await pushStaff("moderate", pushMsg.moderation({ id: ins.id, building_name: row.building_name, price: row.price }));
-  return Response.json({ ok: true, status: row.status, photos: row.photos.length });
+  return Response.json({ ok: true, status: row.status, id: ins.id, photos: row.photos.length });
 }

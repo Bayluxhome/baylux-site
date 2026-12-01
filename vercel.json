@@ -9,8 +9,8 @@
       "schedule": "30 9 * * *"
     },
     {
-      "path": "/api/cron/auto-moderation",
-      "schedule": "*/20 * * * *"
+      "path": "/api/cron/mod-15",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/r2-migrate",

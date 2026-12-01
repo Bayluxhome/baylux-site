@@ -28,6 +28,7 @@ export default async function EditListingPage({ params }) {
   if (r.managed_by_baylux && !canMod && !canManageThis) redirect("/my");
 
   const initial = {
+    keepLive, // T-20261201-01 п.10: сотрудник сохраняет без модерации, кнопка «Сохранить»
     f: {
       country: "Грузия",
       city: r.district || "Батуми",

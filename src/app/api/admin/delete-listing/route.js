@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { verifySession, can } from "@/lib/session";
 import { supa } from "@/lib/supabase";
 import { revalidateListings } from "@/lib/cache";
+import { publishApproved } from "@/lib/autoModeration";
+import { notifyOwnerPublished } from "@/lib/ownerNotify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,13 +22,16 @@ export async function POST(req) {
   const { id, action } = body || {};
   if (!id) return Response.json({ ok: false });
 
-  const { data: row } = await supa.from("listings").select("id,photos").eq("id", id).single();
+  const { data: row } = await supa.from("listings").select("id,photos,status").eq("id", id).single();
   if (!row) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
 
   if (action === "approve") {
     // Публикация админом: объект становится виден на сайте (source.js показывает approved).
-    // Постинг в Telegram-канал здесь НЕ делаем (это отдельный поток бота).
+    // T-20261201-02 п.3: как «Опубликовать» в боте — перевод, пост в канал, снятие копий парсинга (publishApproved);
+    // автору сообщение в Telegram, если объявление ждало проверки.
     await supa.from("listings").update({ status: "approved" }).eq("id", id);
+    try { await publishApproved(id); } catch (e) { console.error("approve publish:", e?.message); }
+    if (row.status !== "approved") await notifyOwnerPublished(id);
   } else if (action === "unpublish") {
     await supa.from("listings").update({ status: "rejected" }).eq("id", id);
   } else {

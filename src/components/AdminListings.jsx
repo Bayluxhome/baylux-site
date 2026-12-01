@@ -1,6 +1,7 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
 import OwnerContactBlock from "@/components/OwnerContactBlock";
+import { useLang } from "@/components/LangContext";
 
 // Варианты фильтра по статусу модерации. Значения статусов совпадают с колонкой listings.status.
 const FILTERS = [
@@ -28,6 +29,8 @@ const PAGE = 100; // рендерим порциями — 3800 карточек
 export default function AdminListings({ initial, navBefore = null, navAfter = null }) {
   // 06.11: список приходит с сервера постранично (/api/admin/listings), фильтры — серверные.
   const [rows, setRows] = useState(initial.items || []);
+  const { t } = useLang();
+  const modQ = initial.modQ || null; // T-20261201-02: «на модерации N, самое старое X мин»
   const [total, setTotal] = useState(initial.total || 0);
   const [dayCounts, setDayCounts] = useState(initial.dayCounts || {});
   const [loading, setLoading] = useState(false);
@@ -89,6 +92,11 @@ export default function AdminListings({ initial, navBefore = null, navAfter = nu
 
   return (
     <>
+      {modQ && (
+        <div style={{ marginBottom: 12, fontSize: 14, color: modQ.n && modQ.oldestMin > 15 ? "#b3261e" : "var(--ink-soft)" }}>
+          ⏱ {t("adm_mod_q").replace("{n}", String(modQ.n)).replace("{m}", String(modQ.oldestMin))}
+        </div>
+      )}
       {/* Панель разделов + фильтр по статусу. Фильтр — тем же стилем (btn-ghost), справа от «Импорт сводки». */}
       <div style={{ display: "flex", gap: 12, marginBottom: 22, flexWrap: "wrap", alignItems: "center" }}>
         {navBefore}

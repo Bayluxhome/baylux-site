@@ -46,6 +46,7 @@ function compress(file) {
 
 export default function AddListingForm({ initial, editId }) {
   const { t, lang } = useLang();
+  const [doneLive, setDoneLive] = useState(false);
   const init = initial || {};
   const [f, setF] = useState({ country: "Грузия", city: "Батуми", deal: "sale", type: "Квартира", complex: "", address: "", price: "", currency: "USD", area: "", rooms: "", bathrooms: "", floor: "", year: "", about: "", contact: "", tg: "", noCommission: false, sellerType: "", ...(init.f || {}) });
   const [amenities, setAmenities] = useState(init.amenities || []);
@@ -200,14 +201,15 @@ export default function AddListingForm({ initial, editId }) {
       const r = await fetch(editId ? "/api/edit-listing" : "/api/add-listing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json();
       if (!j.ok && j.error === "limit") { alert(t("af_alert_limit")); setState(""); return; }
+      setDoneLive(!!(j.ok && j.status === "approved")); // T-20261201-01 п.10: что реально произошло
       setState(j.ok ? "done" : "error");
     } catch (err) { setState("error"); }
   }
 
   if (state === "done") return (
     <div className="addform-done">
-      <h2 style={{ color: "var(--navy)" }}>{editId ? t("af_done_edit_h") : t("af_done_add_h")}</h2>
-      <p style={{ color: "var(--ink-soft)", margin: "10px 0 18px" }}>{editId ? t("af_done_edit_p") : t("af_done_add_p")} {t("af_done_tail")}</p>
+      <h2 style={{ color: "var(--navy)" }}>{editId ? t(doneLive ? "af_done_live_h" : "af_done_edit_h") : t(doneLive ? "af_done_pub_h" : "af_done_add_h")}</h2>
+      <p style={{ color: "var(--ink-soft)", margin: "10px 0 18px" }}>{editId ? t(doneLive ? "af_done_live_p" : "af_done_edit_p") : t(doneLive ? "af_done_pub_p" : "af_done_add_p")} {t("af_done_tail")}</p>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <a className="btn btn-gold" href="/my" style={{ padding: "11px 20px" }}>{t("af_my")}</a>
         {/* «Разместить ещё» — перезагружаем /add начисто (у формы много состояний; полный
@@ -451,7 +453,7 @@ export default function AddListingForm({ initial, editId }) {
       </div>
       <div className="af-full">
         <button className="btn btn-gold" type="submit" disabled={state === "loading"} style={{ padding: "13px 26px", fontSize: 15 }}>
-          {state === "loading" ? t("af_saving") : editId ? t("af_submit_edit") : t("af_submit")}
+          {state === "loading" ? t("af_saving") : editId ? t(init.keepLive ? "af_save" : "af_submit_edit") : t("af_submit")}
         </button>
         {state === "error" && <div className="af-err">{t("af_err")}</div>}
       </div>

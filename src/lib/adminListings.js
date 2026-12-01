@@ -122,5 +122,9 @@ export async function loadAdminListings({ offset = 0, limit = 100, status = "all
       sourceUrl: canSeeOwner ? (r.source_url || "") : "",
     };
   });
-  return { items, total: filtered.length, totalAll: light.length, counts, srcCount, dayCounts };
+  // T-20261201-02: очередь модерации объявлений людей (не парсинг, не пачки, не тест): сколько и самое старое, мин.
+  const q = light.filter((r) => r.status === "pending" && !r.batch_id && !r.source_url && !/^\[ТЕСТ\]/.test(String(r.building_name || "")));
+  const oldest = q.reduce((m, r) => { const x = Date.parse(r.created_at || ""); return x && (!m || x < m) ? x : m; }, 0);
+  const modQ = { n: q.length, oldestMin: oldest ? Math.max(0, Math.round((Date.now() - oldest) / 6e4)) : 0 };
+  return { items, total: filtered.length, totalAll: light.length, counts, srcCount, dayCounts, modQ };
 }

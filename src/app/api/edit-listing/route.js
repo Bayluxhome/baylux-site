@@ -107,7 +107,9 @@ export async function POST(req) {
     price: fmtPrice(priceNum, currency), currency, price_num: priceNum, per: perFor(deal),
     about: (b.about || "").toString(), photos: cleanPhotoList(b.photos, existing?.photos),
     facade_photo: isOurPhotoUrl(b.facade) || (typeof b.facade === "string" && b.facade && b.facade === existing?.facade_photo) ? b.facade : null,
-    tg_username: cleanTg(b.tg) || session.username || "", contact: phone, phone, tg_post_id: null,
+    tg_username: cleanTg(b.tg) || session.username || "", contact: phone, phone,
+    // T-20261201-01 п.10: правка сотрудника (объявление остаётся на сайте) не теряет пост в канале.
+    ...(keepLive ? {} : { tg_post_id: null }),
   };
   const { error } = await supa.from("listings").update(row).eq("id", b.id);
   if (error) return Response.json({ ok: false });
@@ -120,5 +122,5 @@ export async function POST(req) {
     await tg("sendMessage", { chat_id: ADMIN, text: summary, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: modButtons(b.id) });
   }
   revalidateListings();
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, status: row.status });
 }

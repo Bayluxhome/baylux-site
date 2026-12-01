@@ -13,6 +13,9 @@ import { fixMixedScript, noDash, trimCut, fixLinks, localizeScript } from "@/lib
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// T-20261201-01 п.9 (Дмитрий 01.12): объявление из этого разговора уже отправлено (TatiHome шлёт ownerSent).
+const OWNER_SENT_NOTE = "Объявление собственника из этого разговора уже отправлено на сайт. Подача закрыта: не задавай новых вопросов о нём и не проси снова подтвердить номер. Если человек сам сообщает новые сведения о той же квартире с той же сделкой, вызови owner_listing_draft со всеми прежними и новыми данными: карточка станет правкой уже отправленного объявления, новое не создастся; скажи, что изменения сохранятся в том же объявлении кнопкой «Сохранить изменения». Если он хочет разместить другую квартиру, это новая подача.";
 export const maxDuration = 60;
 
 // Грузинский текст занимает в 3-4 раза больше токенов: при общем потолке 600 первый ответ
@@ -190,7 +193,7 @@ export async function POST(req) {
     // userText — для правила «N+1» в поиске; flags — сбои каталога/инструментов для журнала (fix8).
     // home=true — чат на главной (TatiHome): умеет показывать карточки объектов и карточку объявления собственника.
     const home = body.home === true;
-    const extra = home ? (MODE_HINT[body.mode] || "") : "";
+    const extra = home ? [MODE_HINT[body.mode] || "", body.ownerSent === true ? OWNER_SENT_NOTE : ""].filter(Boolean).join("\n") : "";
     // Объекты, которые Tati уже показывала в этом диалоге: ссылки из её прошлых ответов (история приходит от клиента).
     const seenSlugs = new Set();
     for (const m of history) if (m.role === "assistant") for (const x of String(m.content).matchAll(/\/property\/([^/?#\s)]+)/g)) seenSlugs.add(x[1].replace(/[.,;:!]+$/, ""));
