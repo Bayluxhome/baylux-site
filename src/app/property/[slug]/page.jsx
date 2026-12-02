@@ -240,8 +240,8 @@ export default async function PropertyPage({ params, searchParams }) {
               <div className="agent">
                 <div className="av" />
                 <div>
-                  <div style={{ fontWeight: 700, color: "var(--navy)" }}>{u.tg_username ? t("owner_label") : t("team")}</div>
-                  <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>{u.tg_username ? "@" + u.tg_username : t("team_sub")}</div>
+                  <div style={{ fontWeight: 700, color: "var(--navy)" }}>{u.agency ? t("agency_label") : u.tg_username ? t("owner_label") : t("team")}</div>
+                  <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>{!u.agency && u.tg_username ? "@" + u.tg_username : t("team_sub")}</div>
                 </div>
               </div>
             )}

@@ -7,6 +7,9 @@ import { assessCoords } from "@/lib/geo";
 import { normCondition } from "@/lib/condition";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { cleanPhotoList, isOurPhotoUrl } from "@/lib/photoStore";
+import { geocodeInCity } from "@/lib/geocode";
+import { translateDescriptions } from "@/lib/translate";
+import { translitAddress } from "@/lib/dict";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +54,7 @@ export async function POST(req) {
   if (!b.id) return Response.json({ ok: false, error: "id" }, { status: 400 });
 
   // Проверка владельца
-  const { data: existing } = await supa.from("listings").select("id, tg_user_id, owner_email, tg_post_id, tg_channel, managed_by_baylux, responsible_tg, responsible_email, photos, facade_photo").eq("id", b.id).single();
+  const { data: existing } = await supa.from("listings").select("id, tg_user_id, owner_email, tg_post_id, tg_channel, managed_by_baylux, responsible_tg, responsible_email, photos, facade_photo, about, lang, desc_ru, desc_en, desc_ka").eq("id", b.id).single();
   const canMod = can(session, "moderate"); // модерация: правки публикуются сразу
   const canMng = can(session, "managed");  // управление: поля managed/владелец/договор
   // Управлять этим объектом может: право managed ИЛИ ответственный сотрудник за него.
@@ -80,7 +83,14 @@ export async function POST(req) {
   const currency = b.currency === "GEL" ? "GEL" : "USD";
   const priceNum = parseInt(String(b.price || "").replace(/[^\d]/g, ""), 10) || null;
   const amenities = Array.isArray(b.amenities) ? b.amenities.filter(Boolean).join(", ") : (b.amenities || "");
-  const geo = assessCoords({ lat: b.lat, lng: b.lng, district: city });
+  let geo = assessCoords({ lat: b.lat, lng: b.lng, district: city });
+  // T-20261202-01: точки нет, а адрес есть — ищем точку по адресу (как при подаче через Tati/CRM). Не нашли — без точки.
+  if (!geo.ok && String(b.address || "").trim()) {
+    try {
+      const g = await Promise.race([geocodeInCity(translitAddress(String(b.address).trim(), "en"), city), new Promise((r) => setTimeout(() => r(null), 5000))]);
+      if (g) geo = assessCoords({ lat: g.lat, lng: g.lng, district: city });
+    } catch { /* без точки */ }
+  }
   const hasGeo = geo.ok;
   const row = {
     status: keepLive ? "approved" : "pending",
@@ -95,7 +105,8 @@ export async function POST(req) {
     ...(b.condition !== undefined ? { condition: normCondition(b.condition) } : {}), // состояние меняем, только если форма его прислала
     ...(canMng && b.managed !== undefined ? { managed_by_baylux: deal !== "sale" && !!b.managed } : {}), // 06.11: продажа не бывает «под управлением»
     // Назначение владельца (аккаунт) — управляющий или ответственный за объект.
-    ...(canManageThis && b.ownerEmail !== undefined ? { owner_email: b.ownerEmail || null, tg_user_id: b.ownerTg != null ? Number(b.ownerTg) : null } : {}),
+    // T-20261202-01: админ (право managed) назначает владельца и у объекта не в управлении (раньше смена молча терялась).
+    ...((canManageThis || canMng) && b.ownerEmail !== undefined ? { owner_email: b.ownerEmail || null, tg_user_id: b.ownerTg != null ? Number(b.ownerTg) : null } : {}),
     // Контакты реального владельца (имя, телефон, email) — управляющий или ответственный.
     ...(canManageThis && (b.ownerName !== undefined || b.ownerPhone !== undefined || b.ownerEmailC !== undefined) ? { owner_name: (b.ownerName || "").toString().trim() || null, owner_phone: (b.ownerPhone || "").toString().trim() || null, owner_contact_email: (b.ownerEmailC || "").toString().trim() || null } : {}),
     // Внутренний номер квартиры (для привязки XLS) — управляющий или ответственный.
@@ -111,6 +122,15 @@ export async function POST(req) {
     // T-20261201-01 п.10: правка сотрудника (объявление остаётся на сайте) не теряет пост в канале.
     ...(keepLive ? {} : { tg_post_id: null }),
   };
+  // T-20261202-01: страница показывает desc_<язык>, форма правит about. Новый текст описания пишем в desc_<язык>,
+  // остальные языки переводим сразу (правка без модерации) или при одобрении (перевод пустых desc_*).
+  const dLang = ["ru", "en", "ka"].includes(existing.lang) ? existing.lang : "ru";
+  const aboutNew = row.about.trim();
+  if (aboutNew && (aboutNew !== String(existing.about || "").trim() || aboutNew !== String(existing["desc_" + dLang] || "").trim())) {
+    for (const l of ["ru", "en", "ka"]) row["desc_" + l] = null;
+    row["desc_" + dLang] = row.about;
+    if (keepLive) { try { Object.assign(row, await translateDescriptions(row.about, dLang)); } catch { /* переведёт одобрение */ } }
+  }
   const { error } = await supa.from("listings").update(row).eq("id", b.id);
   if (error) return Response.json({ ok: false });
 

@@ -145,6 +145,8 @@ function groupRows(rows) {
       noCommission: !!r.no_commission,
       condition: CONDITIONS.includes(r.condition) ? r.condition : null, // состояние: каркас / с ремонтом (sql/050)
       managed: !!r.managed_by_baylux,
+      // T-20261202-01: объект сдаёт/продаёт агентство (в управлении или владелец — аккаунт Bayluxhome). Только флаг, без email.
+      agency: !!r.managed_by_baylux || /^bayluxhome@/i.test(String(r.owner_email || "")),
       currency: curU,
       priceNum: pNum,
       perM2,
