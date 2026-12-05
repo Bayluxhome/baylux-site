@@ -6,6 +6,7 @@
 import { supa } from "@/lib/supabase";
 import { createSubscription } from "@/lib/chat/subscribe";
 import { parseArea } from "@/lib/geo/area";
+import { utmFromReq, recordUtm } from "@/lib/utmEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,5 +38,6 @@ export async function POST(req) {
   const input = { area, ...(deal ? { deal } : {}), ...(deal && max > 0 && max < 1e8 ? { budget_max: max } : {}) };
   const res = await createSubscription(supa, input, ctx).catch(() => null);
   if (!res || !res.ok || !ctx.subscribeUrl) return no("not_available", 503);
+  await recordUtm([{ kind: "subscription", ref: ctx.subscribeToken, utm: utmFromReq(req) }]); // T-20261205-01
   return Response.json({ ok: true, url: ctx.subscribeUrl }, { headers: { "Cache-Control": "no-store" } });
 }

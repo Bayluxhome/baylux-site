@@ -7,6 +7,7 @@ import { normCondition, detectCondition } from "@/lib/condition";
 import { moderationVerdict, publishApproved, reasonsText } from "@/lib/autoModeration";
 import { tgPhotoUrl } from "@/lib/tgPhoto";
 import { pushStaff, pushMsg } from "@/lib/push";
+import { utmFromReq, recordUtm } from "@/lib/utmEvents";
 import { cleanPhotoList, isOurPhotoUrl } from "@/lib/photoStore";
 import { textVerdict } from "@/lib/contentCheck";
 
@@ -215,6 +216,8 @@ export async function POST(req) {
     return Response.json({ ok: false });
   }
   if (isTest) return Response.json({ ok: true, status: "pending", test: true, id: ins.id });
+  // T-20261205-01: «объявление подано» в своей аналитике с метками первого захода (сотрудники не в счёте)
+  if (!canMod) await recordUtm([{ kind: "listing", ref: ins.id, utm: utmFromReq(req) }]);
   if (session.id != null) await supa.from("users").upsert({ tg_user_id: session.id, phone, username: session.username || "" }, { onConflict: "tg_user_id" });
   // Одобренное (авто или сразу админом) — перевод + пост в канал. Раньше админские объявления в канал не уходили.
   if (row.status === "approved") await publishApproved(ins.id);

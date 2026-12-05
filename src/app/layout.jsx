@@ -7,6 +7,7 @@ import AnalyticsConsent from "@/components/AnalyticsConsent";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import MetaPixel from "@/components/MetaPixel";
 import VisitTracker from "@/components/VisitTracker";
+import UtmCapture from "@/components/UtmCapture";
 import ChatWidget from "@/components/ChatWidget";
 import AppShell from "@/components/AppShell";
 import AppBanner from "@/components/AppBanner";
@@ -105,6 +106,7 @@ export default async function RootLayout({ children }) {
             <GoogleAnalytics />
             <MetaPixel />
             <VisitTracker />
+            <UtmCapture />
             {/* Чат Tati: с 28.11 виден всем посетителям («да» Дмитрия). Выключить: CHAT_WIDGET=off в Vercel */}
             {!bare && <ChatWidget enabled={process.env.CHAT_WIDGET !== "off"} />}
             {/* Приложение: нижняя панель и service worker только в установленном приложении; у обычных посетителей ничего не рисует */}

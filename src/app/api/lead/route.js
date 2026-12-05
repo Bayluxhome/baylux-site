@@ -6,6 +6,7 @@
 // Сбой Telegram заявку не теряет: она в базе с notify_error, крон дошлёт.
 // Повторное нажатие (тот же телефон + объект за 10 минут) — дубль не создаём.
 import { supa } from "@/lib/supabase";
+import { utmFromReq } from "@/lib/utmEvents";
 import { deliverLead, listingForLead, retryUndelivered, LEAD_TYPES } from "@/lib/leads";
 import { getByToken } from "@/lib/collections";
 
@@ -85,9 +86,9 @@ export async function POST(req) {
       assigned_tg: coll?.owner_tg ?? expert?.tg ?? (listing?.managed_by_baylux ? (listing.responsible_tg ?? null) : null),
       collection_id: coll?.id || null,
       source: source || null,
-      utm_source: (data.utmSource || "").toString().slice(0, 100) || null,
-      utm_medium: (data.utmMedium || "").toString().slice(0, 100) || null,
-      utm_campaign: (data.utmCampaign || "").toString().slice(0, 100) || null,
+      utm_source: (data.utmSource || "").toString().slice(0, 100) || utmFromReq(req)?.utm_source || null, // T-20261205-01: нет в форме — из cookie первого захода
+      utm_medium: (data.utmMedium || "").toString().slice(0, 100) || utmFromReq(req)?.utm_medium || null,
+      utm_campaign: (data.utmCampaign || "").toString().slice(0, 100) || utmFromReq(req)?.utm_campaign || null,
     };
     const { data: ins, error } = await supa.from("leads").insert(row).select("*").single();
     if (error || !ins) {

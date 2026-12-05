@@ -17,6 +17,10 @@ import { compressImage } from "@/lib/imageCompress";
 import AppInstall from "@/components/AppInstall";
 import AppPush from "@/components/AppPush";
 import { liveSupported, createAudioCtx, startLive } from "@/lib/sttLive";
+import { trackMeta } from "@/components/MetaPixel";
+
+// T-20261205-01: встроенный браузер Instagram/Facebook (там микрофон часто закрыт приложением)
+const inApp = () => typeof navigator !== "undefined" && /Instagram|FBAN|FBAV|FB_IAB/i.test(navigator.userAgent || "");
 // T-20261201-01: точка на карте в карточке-черновике (та же карта, что в форме /add); грузится только при черновике.
 const MapPicker = dynamic(() => import("@/components/MapPicker"), { ssr: false });
 
@@ -228,6 +232,7 @@ export default function TatiHome({ count = 0, lab = false }) {
     if (subWatch.current !== w) return;
     subStop();
     setMsgs((m) => [...m.map((x) => (x.sub === w.url ? { ...x, subOn: true } : x)), { role: "assistant", content: t("th_sub_on") }]);
+    trackMeta("Subscribe", { content_category: "telegram_selection", content_name: "tati_home" }); // только при согласии на маркетинг
   }
   async function subTick(w) {
     if (subWatch.current !== w || w.busy) return false;
@@ -348,7 +353,7 @@ export default function TatiHome({ count = 0, lab = false }) {
   const voiceCancel = () => { try { rec.current?.stop?.("cancel"); } catch { setMic("idle"); } };
   function browserSpeech() {
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) { setHint(t("th_mic_off")); return; }
+    if (!SR) { setHint(t(inApp() ? "th_mic_inapp" : "th_mic_off")); return; }
     try {
       const r = new SR();
       r.lang = SR_LANG[lang] || "ru-RU"; r.interimResults = false; r.maxAlternatives = 1;
@@ -360,12 +365,12 @@ export default function TatiHome({ count = 0, lab = false }) {
     } catch { setMic("idle"); setHint(t("th_mic_off")); }
   }
   async function serverRecord() {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setHint(t("th_mic_off")); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setHint(t(inApp() ? "th_mic_inapp" : "th_mic_off")); return; }
     // Живая расшифровка (Scribe Realtime): звуковой контекст создаём сразу по нажатию, токен берём параллельно с разрешением микрофона.
     const ctx = liveOn.current && liveSupported() ? createAudioCtx() : null;
     const tokenP = ctx ? fetch("/api/tati/stt-token", { method: "POST", cache: "no-store" }).then((r) => r.json()).then((j) => { if (j && j.error === "off") liveOn.current = false; return j && j.ok && j.token ? j : null; }).catch(() => null) : null;
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { try { ctx?.close(); } catch { /* закрыт */ } setHint(t("th_mic_denied")); return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { try { ctx?.close(); } catch { /* закрыт */ } setHint(t(inApp() ? "th_mic_inapp" : "th_mic_denied")); return; }
     // how: чем закончилась запись. keep = повторное нажатие на микрофон (текст в поле), send = «Отправить»,
     // cancel = «Отмена», auto = страховка (60 с тишины или 3 минуты): без отправки, текст остаётся в поле.
     let liveSess = null, liveDead = !ctx, liveText = "", stopReq = false, how = "keep";
@@ -522,6 +527,7 @@ export default function TatiHome({ count = 0, lab = false }) {
       const j = await r.json().catch(() => ({}));
       if (j.ok) {
         setPub({ state: "done", msg: j.test ? t("th_d_ok_test") : j.updated ? t("th_d_updated") : j.status === "approved" ? t("th_d_ok") : t("th_d_ok_pending") });
+        if (!j.test && j.id && !j.updated) trackMeta("SubmitApplication", { content_category: "listing", content_name: "tati_home" }); // только при согласии на маркетинг
         if (!j.test && j.id) { const s = { id: j.id, deal: draft.deal, addr: draft.address, ts: Date.now() }; setSent(s); try { localStorage.setItem(SENT_KEY, JSON.stringify(s)); } catch { /* нет localStorage */ } }
         photos.forEach((p) => URL.revokeObjectURL(p.url)); setPhotos([]);
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* нет localStorage */ }

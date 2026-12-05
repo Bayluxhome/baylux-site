@@ -350,6 +350,8 @@ export async function runLead(input, ctx) {
     assigned_email: listing?.managed_by_baylux ? (listing.responsible_email || null) : null,
     assigned_tg: listing?.managed_by_baylux ? (listing.responsible_tg ?? null) : null,
     source: "chat",
+    // T-20261205-01: метки первого захода посетителя (cookie bx_utm, chat/route.js)
+    utm_source: ctx.utm?.utm_source || null, utm_medium: ctx.utm?.utm_medium || null, utm_campaign: ctx.utm?.utm_campaign || null,
   };
   const { data: ins, error } = await supa.from("leads").insert(row).select("*").single();
   if (error || !ins) return { ok: false, error: "save_failed" };

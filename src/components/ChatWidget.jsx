@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLang } from "@/components/LangContext";
 import { usePathname } from "next/navigation";
+import { trackMeta } from "@/components/MetaPixel";
 // T-20261129-18: на форме подачи и в кабинете кнопка не нужна (перекрывала поля); в приложении скрыта стилем (html.bx-app).
 const NO_WIDGET = /^\/(?:(?:ru|en|ka)\/)?(?:add|add-holiday|my)(?:\/|$)/;
 
@@ -133,6 +134,7 @@ export default function ChatWidget({ enabled = false }) {
     w.busy = false;
     if (on && subWatch.current === w) {
       subStop();
+      trackMeta("Subscribe", { content_category: "telegram_selection", content_name: "chat_widget" }); // T-20261205-01, только при согласии на маркетинг
       setMsgs((m) => [...m.map((x) => (x.sub === w.url ? { ...x, subOn: true } : x)), { role: "assistant", content: tr.current("th_sub_on") }]);
     }
     return on;

@@ -66,6 +66,7 @@ export async function createSubscription(db, input, ctx = {}) {
   if (error || !data) return { ok: false, error: "not_available" }; // в т.ч. таблицы ещё нет
   const url = deepLink(data.token);
   ctx.subscribeUrl = url;
+  ctx.subscribeToken = data.token; // T-20261205-01: метки первого захода к подписке
   return { ok: true, button_shown: true };
 }
 

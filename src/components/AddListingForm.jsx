@@ -4,6 +4,7 @@ import MapPicker from "./MapPicker";
 import { useLang } from "@/components/LangContext";
 import { typeLabel, amenLabel, cityLabel } from "@/lib/dict";
 import { compressImage } from "@/lib/imageCompress";
+import { trackMeta } from "@/components/MetaPixel";
 import { GE_CITIES } from "@/data/data";
 
 const DEALS = ["sale", "rent", "daily"];
@@ -202,6 +203,7 @@ export default function AddListingForm({ initial, editId }) {
       const j = await r.json();
       if (!j.ok && j.error === "limit") { alert(t("af_alert_limit")); setState(""); return; }
       setDoneLive(!!(j.ok && j.status === "approved")); // T-20261201-01 п.10: что реально произошло
+      if (j.ok && !editId) trackMeta("SubmitApplication", { content_category: "listing", content_name: "add_form" }); // T-20261205-01, только при согласии на маркетинг
       setState(j.ok ? "done" : "error");
     } catch (err) { setState("error"); }
   }

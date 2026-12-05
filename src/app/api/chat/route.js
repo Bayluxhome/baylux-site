@@ -10,6 +10,7 @@ import { SYSTEM_PROMPT, TOOLS, OWNER_TOOL } from "@/lib/chat/prompt";
 import { runTool, subscriptionsAvailable } from "@/lib/chat/tools";
 import { LIMITS, checkRate, ipOf, logTurn, isTestRequest } from "@/lib/chat/guard";
 import { fixMixedScript, noDash, trimCut, fixLinks, localizeScript } from "@/lib/chat/text";
+import { utmFromReq, recordUtm } from "@/lib/utmEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -199,6 +200,7 @@ export async function POST(req) {
     for (const m of history) if (m.role === "assistant") for (const x of String(m.content).matchAll(/\/property\/([^/?#\s)]+)/g)) seenSlugs.add(x[1].replace(/[.,;:!]+$/, ""));
     const ctx = { seenSlugs, shownIds: new Set(), allowAnyPublished: true, leadCreated: false, lang, subscribeUrl: null, test, userText, flags: [], cardImg: home ? new Map() : null, ownerDraft: null };
     ctxRef = ctx;
+    ctx.utm = utmFromReq(req); // T-20261205-01: метки первого захода (заявка Tati, подписка, диалог)
     // Нет таблицы chat_subscriptions → инструмента подписки у модели нет, подписку не предлагает.
     let tools = (await subscriptionsAvailable()) ? TOOLS : TOOLS.filter((t) => t.name !== "telegram_subscribe");
     if (home) tools = [...tools, OWNER_TOOL];
@@ -233,6 +235,7 @@ export async function POST(req) {
     const ms = Date.now() - t0;
     // await: на Vercel незавершённая запись после ответа теряется (в тесте 04:05 в журнале 12 из 20 диалогов)
     await logTurn({ conversationId, ip, lang, userText, reply, tools: withFlags(calls.length ? calls : usedTools), test, ms, error: empty ? `empty reply (stop=${stop})${fb ? " fallback" : ""}` : null });
+    if (!test) await recordUtm([...(turns === 1 ? [{ kind: "chat", ref: conversationId, utm: ctx.utm }] : []), ...(ctx.subscribeToken ? [{ kind: "subscription", ref: ctx.subscribeToken, utm: ctx.utm }] : [])]);
     return Response.json({
       ok: true, reply, conversationId, lead: ctx.leadCreated || undefined, subscribe: ctx.subscribeUrl || undefined,
       ...(home ? homeExtras(lastFound, ctx) : {}),
