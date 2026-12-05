@@ -70,7 +70,7 @@ export default async function AdminAnalyticsPage({ searchParams }) {
   evChat.forEach((e) => bump(utmKey(e), "c"));
   evListing.forEach((e) => bump(utmKey(e), "l"));
   evSub.forEach((e) => { const k = utmKey(e); bump(k, "s"); if (subActive.has(e.ref_id)) bump(k, "so"); });
-  leads.forEach((l) => bump(utmKey(l), "d"));
+  leadsAll.filter((l) => !isTestLead(l)).forEach((l) => bump(utmKey(l), "d")); // leads объявлен ниже
   const utmRows = [...utmMap.entries()].map(([k, r]) => [k.split("\u0001"), r])
     .sort((a, b) => (b[1].l + b[1].s + b[1].d) - (a[1].l + a[1].s + a[1].d) || b[1].v - a[1].v).slice(0, 40);
 
