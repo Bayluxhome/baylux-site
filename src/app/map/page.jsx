@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { withLang } from "@/lib/i18nPath";
 import HomeMap from "@/components/HomeMap";
 import { getBuildingsList } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
@@ -23,9 +24,9 @@ export default async function MapPage() {
   return (
     <div className="mapscreen">
       <div className="mapscreen-bar">
-        <Link href="/catalog" className="btn btn-ghost" style={{ padding: "9px 16px" }}>← {t("map_back")}</Link>
+        <Link href={withLang(lang, "/catalog")} className="btn btn-ghost" style={{ padding: "9px 16px" }}>← {t("map_back")}</Link>
         <span className="ms-count">{total} {t("cat_objects")} · {t("map_on_map")}</span>
-        <Link href="/catalog" className="btn btn-gold" style={{ padding: "9px 18px", marginLeft: "auto" }}>{t("home_map_btn")}</Link>
+        <Link href={withLang(lang, "/catalog")} className="btn btn-gold" style={{ padding: "9px 18px", marginLeft: "auto" }}>{t("home_map_btn")}</Link>
       </div>
       <HomeMap variant="screen" />
     </div>

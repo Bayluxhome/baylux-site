@@ -32,6 +32,7 @@ export default function robots() {
       { userAgent: BLOCKED_BOTS, disallow: "/" },
       { userAgent: "*", allow: "/", disallow: [...PRIVATE, ...filterRules] },
     ],
-    sitemap: "https://bayluxhome.com/sitemap.xml",
+    // T-20261206-01: индекс (основной sitemap.xml + части домов и объявлений).
+    sitemap: ["https://bayluxhome.com/sitemap-index.xml", "https://bayluxhome.com/sitemap.xml"],
   };
 }

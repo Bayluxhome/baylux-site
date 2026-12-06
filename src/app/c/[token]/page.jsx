@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { withLang } from "@/lib/i18nPath";
 import PropertyCard from "@/components/PropertyCard";
 import LeadButton from "@/components/LeadButton";
 import { getByToken } from "@/lib/collections";
@@ -49,7 +50,7 @@ export default async function CollectionPage({ params }) {
       <div className="wrap" style={{ padding: "48px 24px", maxWidth: 560 }}>
         <h1 style={{ color: "var(--navy)" }}>{t("col_unavailable_h")}</h1>
         <p style={{ color: "var(--ink-soft)", marginTop: 12, lineHeight: 1.6 }}>{t("col_unavailable_p")}</p>
-        <Link className="btn btn-gold" href="/catalog" style={{ display: "inline-flex", marginTop: 18 }}>{t("foot_realty")}</Link>
+        <Link className="btn btn-gold" href={withLang(lang, "/catalog")} style={{ display: "inline-flex", marginTop: 18 }}>{t("foot_realty")}</Link>
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import PropertyCard from "@/components/PropertyCard";
 import LeadButton from "@/components/LeadButton";
+import LandingSeo from "@/components/LandingSeo";
 import { getAllUnits } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
 import { getLang } from "@/lib/serverLang";
@@ -66,7 +67,7 @@ export default async function NedvizhimostBatumiPage() {
     ["/property-management", t("nbt_s_mgmt"), null],
   ];
 
-  const faq = [1, 2, 3, 4, 5].map((i) => [t("nbt_fq" + i), t("nbt_fa" + i)
+  const faq = [1, 2, 3, 4, 5, 6, 7].filter((i) => t("nbt_fq" + i) !== "nbt_fq" + i).map((i) => [t("nbt_fq" + i), t("nbt_fa" + i)
     .replace("{m2}", m2 ? fmtMoney(m2, "USD") : "—")
     .replace("{rent}", rentMed ? fmtMoney(rentMed, "USD") : "—")]);
   const faqJson = {
@@ -143,6 +144,8 @@ export default async function NedvizhimostBatumiPage() {
         <p>{t("nbt_guide_p2")}</p>
         <p>{t("nbt_guide_p3")}</p>
       </section>
+
+      <LandingSeo id="neb" units={all} city="Батуми" />
 
       <section style={{ marginTop: 40, maxWidth: 860 }}>
         <h2 style={{ color: "var(--navy)", marginBottom: 14 }}>{t("ar_faq_h")}</h2>

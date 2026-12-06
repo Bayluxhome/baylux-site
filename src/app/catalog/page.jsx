@@ -3,7 +3,7 @@ import CatalogSplit from "@/components/CatalogSplit";
 import PropertyCard from "@/components/PropertyCard";
 import { CITY_CENTER } from "@/lib/geo";
 import { DEAL_LABEL, CAT_LABEL, GE_CITIES, unitCat, unitIsNew } from "@/data/data";
-import { getAllUnits } from "@/data/source";
+import { getAllUnits, getUnitsForSearch } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
 import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
@@ -17,7 +17,34 @@ export const revalidate = 300;
 
 const PAGE_SIZE = 48;
 
-export function generateMetadata({ searchParams }) {
+// T-20261206-01: «ложные 404» в Search Console — пустые выборки каталога (например ?deal=daily&new=1, страница
+// за пределами списка). Такие страницы помечаем noindex (ссылки по-прежнему обходятся), остальные без изменений.
+async function emptyRobots(searchParams, deal, isNew, page) {
+  // Основные разделы (?deal=…, ?new=1, первая страница) не трогаем никогда; только сочетание ?new=1 с ?deal=
+  // и страницы пагинации за концом списка. И только при полной загрузке базы (сбой не должен прятать разделы).
+  if (!(isNew && deal) && page <= 1) return {};
+  try {
+    const { meta, all } = await getUnitsForSearch();
+    if ((meta && meta.ok === false) || !(all > 0)) return {};
+    let units = await getAllUnits();
+    if (deal) units = units.filter((u) => u.deal === deal);
+    if (deal === "daily") units = units.filter((u) => ["apartment", "house"].includes(unitCat(u.type)));
+    if (isNew) units = units.filter((u) => unitIsNew(u));
+    const n = units.length;
+    if (n === 0 || (page - 1) * PAGE_SIZE >= n) return { robots: { index: false, follow: true } };
+  } catch (e) { /* без данных — как раньше */ }
+  return {};
+}
+
+export async function generateMetadata({ searchParams }) {
+  const meta = baseMetadata({ searchParams });
+  const page = Math.max(1, parseInt(searchParams?.page, 10) || 1);
+  const deal = ["sale", "rent", "daily"].includes(searchParams?.deal) ? searchParams.deal : "";
+  const isNew = searchParams?.new === "1" || searchParams?.type === "new";
+  return { ...meta, ...(await emptyRobots(searchParams, deal, isNew, page)) };
+}
+
+function baseMetadata({ searchParams }) {
   const page = Math.max(1, parseInt(searchParams?.page, 10) || 1);
   const deal = searchParams?.deal || "";
   const isNew = searchParams?.new === "1" || searchParams?.type === "new";
@@ -306,12 +333,12 @@ export default async function CatalogPage({ searchParams }) {
         </div>
         <div className="cf-actions">
           <button className="btn btn-gold" type="submit">{t("f_show")}</button>
-          <Link className="btn btn-ghost" href="/catalog">{t("f_reset")}</Link>
+          <Link className="btn btn-ghost" href={withLang(lang, "/catalog")}>{t("f_reset")}</Link>
         </div>
       </form>
 
       {total === 0 ? (
-        <p style={{ color: "var(--ink-soft)", padding: "30px 0" }}>{t("cat_empty")} <Link href="/catalog" style={{ color: "var(--navy)", fontWeight: 600 }}>{t("f_reset")}</Link></p>
+        <p style={{ color: "var(--ink-soft)", padding: "30px 0" }}>{t("cat_empty")} <Link href={withLang(lang, "/catalog")} style={{ color: "var(--navy)", fontWeight: 600 }}>{t("f_reset")}</Link></p>
       ) : (
         <CatalogSplit buildings={mapBuildings} center={mapCenter} zoom={mapZoom} fit={fitMap} hiddenCount={hiddenCount}>
             <div className="cards">

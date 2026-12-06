@@ -2,7 +2,7 @@ import Link from "next/link";
 import { supa } from "@/lib/supabase";
 import { countByRealtor } from "@/data/realtors";
 import { getLang } from "@/lib/serverLang";
-import { altFor } from "@/lib/i18nPath";
+import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr } from "@/lib/dict";
 
 // Язык страницы зависит от запроса (getLang читает cookies/headers), поэтому ISR здесь нельзя —
@@ -44,7 +44,7 @@ export default async function RealtorsPage() {
               из ссылки (вложенные <a> недопустимы) и лежит отдельным блоком под карточкой. */}
           {rows.map((r) => (
             <div key={r.id} className="realtor-card">
-              <Link href={`/realtor/${r.id}`} className="realtor-link">
+              <Link href={withLang(lang, `/realtor/${r.id}`)} className="realtor-link">
                 <div className="realtor-ava">
                   {r.photo ? <img src={r.photo} alt={r.name} /> : <span>{(r.name || "B").slice(0, 1).toUpperCase()}</span>}
                 </div>

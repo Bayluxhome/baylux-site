@@ -53,7 +53,7 @@ export default function ArticlePage({ params }) {
   return (
     <div className="wrap" style={{ paddingBlock: "26px 50px", maxWidth: 820 }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <div className="crumbs"><Link href="/">{t("crumb_home")}</Link> · <Link href="/blog">{t("blog_h")}</Link> · <span>{title}</span></div>
+      <div className="crumbs"><Link href={withLang(lang, "/")}>{t("crumb_home")}</Link> · <Link href={withLang(lang, "/blog")}>{t("blog_h")}</Link> · <span>{title}</span></div>
 
       <h1 style={{ color: "var(--navy)", margin: "10px 0 6px", fontSize: "clamp(24px,3.4vw,34px)", lineHeight: 1.2 }}>{title}</h1>
       <div style={{ color: "var(--ink-soft)", fontSize: 13, marginBottom: 18 }}>{fmtDate(a.date, lang)}</div>
@@ -62,8 +62,8 @@ export default function ArticlePage({ params }) {
       <div className="article-body" style={{ color: "var(--ink)", lineHeight: 1.75, fontSize: 16 }} dangerouslySetInnerHTML={{ __html: body }} />
 
       <div style={{ marginTop: 30, display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <Link className="btn btn-ghost" href="/blog" style={{ padding: "9px 16px" }}>← {t("blog_h")}</Link>
-        <Link className="btn btn-gold" href="/catalog" style={{ padding: "9px 16px" }}>{t("home_map_btn")}</Link>
+        <Link className="btn btn-ghost" href={withLang(lang, "/blog")} style={{ padding: "9px 16px" }}>← {t("blog_h")}</Link>
+        <Link className="btn btn-gold" href={withLang(lang, "/catalog")} style={{ padding: "9px 16px" }}>{t("home_map_btn")}</Link>
       </div>
     </div>
   );

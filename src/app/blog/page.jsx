@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ARTICLES, articleField } from "@/data/articles";
 import { getLang } from "@/lib/serverLang";
-import { altFor } from "@/lib/i18nPath";
+import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, formatDate } from "@/lib/dict";
 
 export async function generateMetadata() {
@@ -30,7 +30,7 @@ export default function BlogPage() {
 
       <div className="news-grid">
         {items.map((a) => (
-          <Link key={a.slug} href={`/blog/${a.slug}`} className="news-card">
+          <Link key={a.slug} href={withLang(lang, `/blog/${a.slug}`)} className="news-card">
             {a.image && <div className="news-img"><img src={a.image} alt={articleField(a, "title", lang)} loading="lazy" /></div>}
             <div className="news-body">
               <div className="news-date">{fmtDate(a.date, lang)}</div>

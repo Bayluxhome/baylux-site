@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getLang } from "@/lib/serverLang";
-import { altFor } from "@/lib/i18nPath";
+import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr } from "@/lib/dict";
 import { SITE_URL } from "@/config";
 
@@ -46,9 +46,9 @@ export default function AboutPage() {
 
       <p>{t("ab_cta_p")}</p>
       <p style={{ marginTop: 22, display: "flex", flexWrap: "wrap", gap: 10 }}>
-        <Link className="btn btn-gold" href="/catalog" style={{ padding: "11px 20px" }}>{t("ab_btn_catalog")}</Link>
-        <Link className="btn btn-ghost" href="/add" style={{ padding: "11px 18px" }}>{t("ab_btn_add")}</Link>
-        <Link className="btn btn-ghost" href="/contacts" style={{ padding: "11px 18px" }}>{t("ab_btn_contacts")}</Link>
+        <Link className="btn btn-gold" href={withLang(lang, "/catalog")} style={{ padding: "11px 20px" }}>{t("ab_btn_catalog")}</Link>
+        <Link className="btn btn-ghost" href={withLang(lang, "/add")} style={{ padding: "11px 18px" }}>{t("ab_btn_add")}</Link>
+        <Link className="btn btn-ghost" href={withLang(lang, "/contacts")} style={{ padding: "11px 18px" }}>{t("ab_btn_contacts")}</Link>
       </p>
     </div>
   );

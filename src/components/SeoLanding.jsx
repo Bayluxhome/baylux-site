@@ -8,7 +8,7 @@ import { withLang } from "@/lib/i18nPath";
 
 // Шаблон SEO-лендинга под кластер запросов: H1 + интро + витрина + FAQ (с разметкой) + CTA.
 // prefix — префикс ключей словаря (kb/ap/pb/nb), units — уже отфильтрованные объекты.
-export default function SeoLanding({ prefix, slug, units, catalogHref, crumbLk, extraHref, extraLk }) {
+export default function SeoLanding({ prefix, slug, units, catalogHref, crumbLk, extraHref, extraLk, children }) {
   const lang = getLang();
   const t = (k) => tr(lang, k);
   const p = (k) => t(`${prefix}_${k}`);
@@ -67,6 +67,8 @@ export default function SeoLanding({ prefix, slug, units, catalogHref, crumbLk, 
           )}
         </>
       )}
+
+      {children /* T-20261206-01: цены по базе, текст и ссылки (LandingSeo) */}
 
       {p("guide") !== `${prefix}_guide` && (
         <section className="landing-guide article-body" style={{ marginTop: 44, maxWidth: 820 }} dangerouslySetInnerHTML={{ __html: p("guide") }} />

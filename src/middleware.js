@@ -42,6 +42,64 @@ function demo(req) {
   return res;
 }
 
+// ───────────────────────────── Снятые объявления и дома (T-20261206-01) ─────────────────────────────
+// Адрес /property/<slug> или /building/<slug>, которого нет среди живых: спрашиваем /api/seo/resolve
+// и отвечаем сразу 301 (на дом или раздел по сделке и городу) или 410 Gone (страница /api/seo/gone).
+// Живые адреса не трогаем: список живых slug берём из /api/seo/live (кэш 5 мин). Пока список не загружен
+// или API не ответил — запрос идёт как раньше (страница сама даст 301 на дом или 404).
+const DEAD_RE = /^\/(property|building)\/([^/]+)\/?$/;
+const LIVE_TTL = 5 * 60_000;
+let live = { at: 0, u: null, b: null, loading: null };
+
+function refreshLive(origin) {
+  if (live.loading) return live.loading;
+  live.loading = fetch(`${origin}/api/seo/live`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      if (j && j.ok && Array.isArray(j.u) && Array.isArray(j.b)) live = { at: Date.now(), u: new Set(j.u), b: new Set(j.b), loading: null };
+      else live.loading = null;
+    })
+    .catch(() => { live.loading = null; });
+  return live.loading;
+}
+
+async function deadCheck(req, event, inner, lang) {
+  const m = DEAD_RE.exec(inner);
+  if (!m) return null;
+  if (!live.u || Date.now() - live.at > LIVE_TTL) {
+    const p = refreshLive(req.nextUrl.origin);
+    if (event && typeof event.waitUntil === "function") event.waitUntil(p);
+  }
+  if (!live.u) return null;
+  const kind = m[1], slug = m[2];
+  if ((kind === "property" ? live.u : live.b).has(slug)) return null;
+  let r = null;
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch(`${req.nextUrl.origin}/api/seo/resolve?k=${kind}&s=${encodeURIComponent(slug)}`, { signal: ctrl.signal });
+    clearTimeout(tm);
+    if (res.ok) r = await res.json();
+  } catch (e) { return null; }
+  if (!r) return null;
+  if (r.action === "redirect" && typeof r.to === "string" && r.to.startsWith("/") && !r.to.startsWith("//")) {
+    const target = req.nextUrl.clone();
+    const [p, q] = r.to.split("?");
+    target.pathname = `/${lang}${p}`;
+    target.search = q ? `?${q}` : "";
+    return NextResponse.redirect(target, 301);
+  }
+  if (r.action === "gone") {
+    const g = req.nextUrl.clone();
+    g.pathname = "/api/seo/gone";
+    g.search = `?lang=${lang}`;
+    const h = new Headers(req.headers);
+    h.set("x-bx-lang", lang); // параметр запроса при rewrite может потеряться, язык дублируем заголовком
+    return NextResponse.rewrite(g, { request: { headers: h } });
+  }
+  return null;
+}
+
 // Путь для проверки витрины: снимаем %-кодирование (до 3 слоёв), обратные и повторные слэши, регистр.
 function normPath(p) {
   let s = p;
@@ -51,7 +109,7 @@ function normPath(p) {
   return s.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
 }
 
-export function middleware(req) {
+export async function middleware(req, event) {
   const url = req.nextUrl;
   const { pathname } = url;
 
@@ -67,6 +125,15 @@ export function middleware(req) {
   // превью ссылок Telegram редирект не проходит и показывало главную сайта вместо подборки
   // (28.09.2026). Страницы подборок noindex — дублей для поисковиков это не создаёт.
   const sharedNoPrefix = !m && isShared(pathname);
+
+  // Снятые объявления и дома: сразу 301/410, до языкового редиректа (без лишнего шага 308 → 404).
+  {
+    const innerEarly = m ? (pathname.replace(LANG_RE, "") || "/") : pathname;
+    if (!isShared(innerEarly)) {
+      const dead = await deadCheck(req, event, innerEarly, m ? m[1] : pickLang(req));
+      if (dead) return dead;
+    }
+  }
 
   // Остальное без префикса → редирект на языковую ветку (параметры запроса сохраняем).
   if (!m && !sharedNoPrefix) {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import PropertyCard from "@/components/PropertyCard";
 import LeadButton from "@/components/LeadButton";
+import LandingSeo from "@/components/LandingSeo";
 import { getAllUnits } from "@/data/source";
 import { stripPrivate } from "@/lib/privacy";
 import { getLang } from "@/lib/serverLang";
@@ -28,11 +29,12 @@ export default async function ArendaBatumiPage() {
   units = units.filter((u) => u.deal === "rent" && u.building?.district === "Батуми");
   const shown = units.slice(0, 24);
 
-  const faq = [
-    [t("ar_faq_q1"), t("ar_faq_a1")],
-    [t("ar_faq_q2"), t("ar_faq_a2")],
-    [t("ar_faq_q3"), t("ar_faq_a3")],
-  ];
+  // FAQ: ar_faq_q1..q7, пока ключи есть в словаре (T-20261206-01: добавлены 4–6).
+  const faq = [];
+  for (let i = 1; i <= 7; i++) {
+    const q = t("ar_faq_q" + i), a = t("ar_faq_a" + i);
+    if (q !== "ar_faq_q" + i && a !== "ar_faq_a" + i) faq.push([q, a]);
+  }
   const faqJson = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -91,6 +93,8 @@ export default async function ArendaBatumiPage() {
           )}
         </>
       )}
+
+      <LandingSeo id="arb" units={units} deal="rent" city="Батуми" />
 
       <section style={{ marginTop: 44, maxWidth: 820 }}>
         <h2 style={{ color: "var(--navy)", marginBottom: 14 }}>{t("ar_faq_h")}</h2>

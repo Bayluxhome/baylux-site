@@ -9,7 +9,7 @@ import { GE_CITIES } from "@/data/data";
 import { CITY_CENTER } from "@/lib/geo";
 import { SITE_URL } from "@/config";
 import { getLang } from "@/lib/serverLang";
-import { altFor } from "@/lib/i18nPath";
+import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, cityLabel } from "@/lib/dict";
 
 // Раздел «Новостройки»: собственная база ЖК от менеджеров (только объекты с договором).
@@ -75,7 +75,7 @@ export default async function NovostroykiPage({ searchParams }) {
     for (const [k, v] of Object.entries({ ...f, ...patch })) {
       if (Array.isArray(v)) v.forEach((x) => p.append(k, x)); else if (v && !(k === "sort" && v === "popular")) p.set(k, v);
     }
-    const s = p.toString(); return "/novostroyki" + (s ? "?" + s : "");
+    const s = p.toString(); return withLang(lang, "/novostroyki" + (s ? "?" + s : ""));
   };
   const toggleTag = (tag) => qs({ tag: f.tag.includes(tag) ? f.tag.filter((x) => x !== tag) : [...f.tag, tag] });
   const hasFilters = Object.entries(f).some(([k, v]) => k !== "sort" && (Array.isArray(v) ? v.length : v));
@@ -83,7 +83,7 @@ export default async function NovostroykiPage({ searchParams }) {
   const mapBuildings = list.filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lng)).map((c) => ({
     slug: c.slug, name: c.name, district: cityLabel(lang, c.city) + (c.district ? `, ${c.district}` : ""), kind: "complex",
     lat: c.lat, lng: c.lng, priceFrom: c.price_from ? `$${c.price_from}` : "", units: [],
-    href: `/novostroyki/${c.slug}`, linkLabel: t("nb_view") + " →",
+    href: withLang(lang, `/novostroyki/${c.slug}`), linkLabel: t("nb_view") + " →",
   }));
   const center = (f.city && CITY_CENTER[f.city]) || (mapBuildings[0] ? [mapBuildings[0].lat, mapBuildings[0].lng] : CITY_CENTER["Батуми"]);
 
@@ -91,7 +91,7 @@ export default async function NovostroykiPage({ searchParams }) {
 
   return (
     <div className="wrap nb">
-      <div className="crumbs"><Link href="/">{t("crumb_home")}</Link> · <span>{t("nb_crumb")}</span></div>
+      <div className="crumbs"><Link href={withLang(lang, "/")}>{t("crumb_home")}</Link> · <span>{t("nb_crumb")}</span></div>
 
       <section className="nb-hero">
         <div className="nb-kicker">{t("nb_kicker")}</div>
@@ -119,7 +119,7 @@ export default async function NovostroykiPage({ searchParams }) {
         <div className="nb-f-actions">
           <button className="btn btn-navy" type="submit">{t("nb_show")}</button>
           <a className="btn btn-ghost" href="#nb-map">🗺 {t("nb_on_map")}</a>
-          {hasFilters && <Link className="nb-reset" href="/novostroyki">{t("nb_reset")}</Link>}
+          {hasFilters && <Link className="nb-reset" href={withLang(lang, "/novostroyki")}>{t("nb_reset")}</Link>}
         </div>
       </form>
 
@@ -148,7 +148,7 @@ export default async function NovostroykiPage({ searchParams }) {
             </div>
 
             {list.length === 0 ? (
-              <p className="nb-empty">{t("nb_empty")} <Link href="/novostroyki">{t("nb_reset")}</Link></p>
+              <p className="nb-empty">{t("nb_empty")} <Link href={withLang(lang, "/novostroyki")}>{t("nb_reset")}</Link></p>
             ) : (
               <div className="nb-grid">{rest.map((c) => <ComplexCard key={c.id} c={c} />)}</div>
             )}
@@ -157,7 +157,7 @@ export default async function NovostroykiPage({ searchParams }) {
           <aside className="nb-side">
             <div className="nb-map-card" id="nb-map">
               <MapView buildings={mapBuildings} className="nb-map" center={center} zoom={mapBuildings.length ? 11 : 10} fit={mapBuildings.length > 1} />
-              <a className="btn btn-ghost nb-map-all" href="/map">{t("nb_all_map")}</a>
+              <a className="btn btn-ghost nb-map-all" href={withLang(lang, "/map")}>{t("nb_all_map")}</a>
             </div>
             <ComplexExpert expert={expert} complexId={featured?.id || ""} />
           </aside>

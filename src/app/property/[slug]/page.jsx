@@ -5,6 +5,7 @@ import Gallery from "@/components/Gallery";
 import AdminEdit from "@/components/AdminEdit";
 import { DEAL_LABEL, fmtMoney, isCoast } from "@/data/data";
 import { findUnit, buildingForDeadUnit, getAllUnits } from "@/data/source";
+import { resolveDead } from "@/lib/deadUrl";
 import PropertyCard from "@/components/PropertyCard";
 import { verifiedDays, priceEstimate, similarUnits } from "@/lib/market";
 import { getUsdGel } from "@/lib/rate";
@@ -71,6 +72,10 @@ export default async function PropertyPage({ params, searchParams }) {
     // Объявление снято — ведём на дом с тем же адресом (если там есть объекты), иначе 404.
     const bslug = await buildingForDeadUnit(params.slug);
     if (bslug) permanentRedirect(withLang(getLang(), `/building/${bslug}`));
+    // T-20261206-01: объявление есть в базе (снято/архив) → раздел по сделке и городу. 410 отвечает middleware.
+    let dead = null;
+    try { dead = await resolveDead("property", params.slug); } catch { dead = null; }
+    if (dead && dead.action === "redirect" && dead.to) permanentRedirect(withLang(getLang(), dead.to));
     notFound();
   }
   const b = u.building;

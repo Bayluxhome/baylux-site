@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { withLang } from "@/lib/i18nPath";
 import { useRouter } from "next/navigation";
 import { GE_CITIES, CAT_LABEL } from "@/data/data";
 import { useFilter } from "./FilterContext";
@@ -46,7 +47,7 @@ export default function HeroSearch() {
         </div>
         <div className="field"><label>{t("f_priceTo")}</label><input value={f.pmax} onChange={(e) => upd("pmax", e.target.value)} inputMode="numeric" placeholder="150000" /></div>
         <button className="btn btn-gold" style={{ padding: "0 26px" }} type="submit">{t("f_show")}</button>
-        <Link className="btn btn-ghost" href="/map" style={{ padding: "0 20px", border: "1px solid var(--navy)", whiteSpace: "nowrap" }}>
+        <Link className="btn btn-ghost" href={withLang(lang, "/map")} style={{ padding: "0 20px", border: "1px solid var(--navy)", whiteSpace: "nowrap" }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0Z" /><circle cx="12" cy="10" r="3" /></svg>
           {t("f_map")}
         </Link>

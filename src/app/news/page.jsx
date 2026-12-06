@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { supa } from "@/lib/supabase";
 import { getLang } from "@/lib/serverLang";
-import { altFor } from "@/lib/i18nPath";
+import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, newsField, formatDate } from "@/lib/dict";
 
 export const revalidate = 120;
@@ -38,7 +38,7 @@ export default async function NewsPage() {
       ) : (
         <div className="news-grid">
           {rows.map((n) => (
-            <Link key={n.id} href={`/news/${n.id}`} className="news-card">
+            <Link key={n.id} href={withLang(lang, `/news/${n.id}`)} className="news-card">
               <div className="news-img"><img src={n.image || "/hero-batumi.jpg"} alt={newsField(n, "title", lang)} loading="lazy" /></div>
               <div className="news-body">
                 <div className="news-date">{fmtDate(n.created_at, lang)}</div>

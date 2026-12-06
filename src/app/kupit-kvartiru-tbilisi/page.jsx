@@ -1,4 +1,5 @@
 import SeoLanding from "@/components/SeoLanding";
+import LandingSeo from "@/components/LandingSeo";
 import { getAllUnits } from "@/data/source";
 import { unitCat } from "@/data/data";
 import { getLang } from "@/lib/serverLang";
@@ -30,6 +31,8 @@ export default async function Page() {
       crumbLk="nav_sale"
       extraHref="/arenda-tbilisi"
       extraLk="at_foot"
-    />
+    >
+      <LandingSeo id="kut" units={units} deal="sale" city="Тбилиси" />
+    </SeoLanding>
   );
 }

@@ -4,7 +4,7 @@ import PropertyCard from "@/components/PropertyCard";
 import { getRealtorById, getRealtorUnits } from "@/data/realtors";
 import { stripPrivate } from "@/lib/privacy";
 import { getLang } from "@/lib/serverLang";
-import { altFor } from "@/lib/i18nPath";
+import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr } from "@/lib/dict";
 
 // Язык страницы зависит от посетителя → рендерим по запросу.
@@ -30,7 +30,7 @@ export default async function RealtorPage({ params }) {
 
   return (
     <div className="wrap" style={{ paddingBlock: "30px 50px" }}>
-      <Link href="/realtors" className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 13 }}>← {t("rl_page_h")}</Link>
+      <Link href={withLang(lang, "/realtors")} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 13 }}>← {t("rl_page_h")}</Link>
 
       <div className="realtor-hero">
         <div className="realtor-ava realtor-ava-lg">
