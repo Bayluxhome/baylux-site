@@ -6,7 +6,7 @@ import { translateDescriptions, translateNames } from "@/lib/translate";
 import { watermarkBuffer } from "@/lib/watermarkServer";
 import { GE_CITIES } from "@/data/data";
 import { cityLabel, amenLabel } from "@/lib/dict";
-import { SITE_URL, channelForCity } from "@/config";
+import { SITE_URL, channelForCity, DAILY_ENABLED } from "@/config";
 import { revalidateListings, revalidateRealtors } from "@/lib/cache";
 import { geocodeInCity } from "@/lib/geocode";
 import { normType } from "@/lib/classify";
@@ -30,7 +30,11 @@ const ADMIN = process.env.TELEGRAM_CHAT_ID; // чат CEO для модерац�
 const API = `https://api.telegram.org/bot${TOKEN}`;
 // Секрет вебхука — производный от токена бота. Без токена секрета нет вовсе (fail-closed):
 // раньше подставлялось "baylux", и вебхук можно было дёргать снаружи от имени Telegram.
-const SECRET = (TOKEN || "").slice(-24).replace(/[^A-Za-z0-9_-]/g, "") || null;
+const OLD_SECRET = (TOKEN || "").slice(-24).replace(/[^A-Za-z0-9_-]/g, "") || null;
+// A2 (аудит 29.11): отдельный TG_WEBHOOK_SECRET (A-Z a-z 0-9 _ -, от 24 знаков). Если задан — им регистрируется
+// вебхук; входящие принимаются по новому секрету, а старый (от токена) — только до перерегистрации вебхука.
+const NEW_SECRET = /^[A-Za-z0-9_-]{24,256}$/.test(process.env.TG_WEBHOOK_SECRET || "") ? process.env.TG_WEBHOOK_SECRET : null;
+const SECRET = NEW_SECRET || OLD_SECRET;
 const SITE = SITE_URL;
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -352,7 +356,7 @@ async function ask(chat, step, lang) {
   let kb = [];
   if (step === "country") kb = [[B(lang, "kb_georgia")]];
   else if (step === "city") kb = chunk2(CITIES_L[lang]);
-  else if (step === "deal") kb = [[B(lang, "deal_sale"), B(lang, "deal_rent"), B(lang, "deal_daily")]];
+  else if (step === "deal") kb = [[B(lang, "deal_sale"), B(lang, "deal_rent"), ...(DAILY_ENABLED ? [B(lang, "deal_daily")] : [])]]; // T-20261206-02: «Посуточно» скрыто флагом
   else if (step === "type") kb = chunk2(TYPES_L[lang]);
   else if (step === "complex" || step === "bathrooms" || step === "year" || step === "tg" || step === "facade") kb = [[B(lang, "skip")]];
   else if (step === "currency") kb = [[B(lang, "cur_usd"), B(lang, "cur_gel")]];
@@ -898,7 +902,8 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
-  if (!SECRET || req.headers.get("x-telegram-bot-api-secret-token") !== SECRET) return new Response("forbidden", { status: 403 });
+  { const got = req.headers.get("x-telegram-bot-api-secret-token") || "";
+    if (!SECRET || !(got === SECRET || (NEW_SECRET && OLD_SECRET && got === OLD_SECRET))) return new Response("forbidden", { status: 403 }); }
   if (!supa) return Response.json({ ok: true });
   let update;
   try { update = await req.json(); } catch { return Response.json({ ok: true }); }

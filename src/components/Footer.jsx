@@ -16,7 +16,7 @@ export default function Footer() {
         <div className="fgrid">
           <div>
             <A className="logo" href="/"><img src="/baylux_logo_white.svg" alt="Baylux" /></A>
-            <p style={{ marginTop: 14, fontSize: 14, maxWidth: 300 }}>{t("foot_about")}</p>
+            <p style={{ marginTop: 14, fontSize: 14, maxWidth: 300 }}>{t(DAILY_ENABLED ? "foot_about" : "foot_about_nd")}</p>
             <div className="fsocial">
               {SOCIAL.instagram && (
                 <a href={SOCIAL.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram">
