@@ -37,8 +37,9 @@ import { typeLabel, cityLabel, translitAddress } from "@/lib/dict";
 import { addBuildingLayers, buildingAtPixel, buildingNear, hasBuildingAt, highlightBuilding, inBuilding, isWeakDevice, simplifyStyle, Tilt3D, BLD_ZOOM } from "@/lib/geo/mapBuildings";
 import { parseArea, areaToString, inArea, simplifyLine, ringArea } from "@/lib/geo/area";
 import "./map-geo.css";
+import { DAILY_ENABLED } from "@/config";
 
-const DEALS = ["all", "rent", "sale", "daily"];
+const DEALS = ["all", "rent", "sale", ...(DAILY_ENABLED ? ["daily"] : [])]; // T-20261206-02
 const DEAL_OF = { 1: "rent", 2: "sale", 3: "daily" };
 const DEALCLASS = { sale: "b-sale", rent: "b-rent", daily: "b-daily" };
 const PRICES = { rent: [300, 500, 700, 1000, 1500, 2500], sale: [50000, 80000, 120000, 200000, 350000], daily: [30, 50, 80, 120, 200] };

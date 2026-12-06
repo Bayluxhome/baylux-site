@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getLang } from "@/lib/serverLang";
 import { t as tr, cityLabel } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
-import { COMPANY, SOCIAL, fmtPhone } from "@/config";
+import { COMPANY, SOCIAL, fmtPhone, DAILY_ENABLED } from "@/config";
 import CookieLink from "@/components/CookieLink";
 
 export default function Footer() {
@@ -37,7 +37,7 @@ export default function Footer() {
             <A href="/catalog?deal=sale">{t("nav_sale")}</A>
             <A href="/catalog?deal=rent">{t("nav_rent")}</A>
             <A href="/novostroyki">{t("nav_new")}</A>
-            <A href="/catalog?deal=daily">{t("nav_daily")}</A>
+            {DAILY_ENABLED && <A href="/catalog?deal=daily">{t("nav_daily")}</A>}
             <A href="/catalog?cat=apartment">{t("ft_apart")}</A>
           </div>
           <div>

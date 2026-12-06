@@ -8,13 +8,15 @@ import { useEffect, useRef, useState } from "react";
 import { useLang } from "@/components/LangContext";
 import { usePathname } from "next/navigation";
 import { trackMeta } from "@/components/MetaPixel";
+import { DAILY_ENABLED } from "@/config";
+import { t as tr } from "@/lib/dict";
 // T-20261129-18: на форме подачи и в кабинете кнопка не нужна (перекрывала поля); в приложении скрыта стилем (html.bx-app).
 const NO_WIDGET = /^\/(?:(?:ru|en|ka)\/)?(?:add|add-holiday|my)(?:\/|$)/;
 
 const TXT = {
-  ru: { open: "Подобрать жильё", title: "Tati · Baylux", hello: "Здравствуйте! Я Тати, помогу подобрать квартиру из объявлений Baylux. Какой город и что ищете: аренду, посуточно или покупку?", ph: "Напишите сообщение…", send: "Отправить", close: "Закрыть", wait: "Печатает…", sub: "Получать подборки в Telegram", subNote: "Нажимая, вы соглашаетесь получать подборки от Baylux в Telegram. Отписаться — /stop", fresh: "Новый диалог" },
-  en: { open: "Find a home", title: "Tati · Baylux", hello: "Hi! I'm Tati. I can help you find a property from Baylux listings. Which city, and are you looking to rent, book daily or buy?", ph: "Type a message…", send: "Send", close: "Close", wait: "Typing…", sub: "Get selections in Telegram", subNote: "By tapping, you agree to receive selections from Baylux in Telegram. Unsubscribe — /stop", fresh: "New chat" },
-  ka: { open: "ბინის შერჩევა", title: "თათი · Baylux", hello: "გამარჯობა! მე ვარ თათი, დაგეხმარებით ბინის შერჩევაში Baylux-ის განცხადებებიდან. რომელი ქალაქი და რას ეძებთ: ქირა, დღიური თუ ყიდვა?", ph: "დაწერეთ შეტყობინება…", send: "გაგზავნა", close: "დახურვა", wait: "იწერება…", sub: "შერჩევების მიღება Telegram-ში", subNote: "დაჭერით თანხმდებით, მიიღოთ Baylux-ის შერჩევები Telegram-ში. გამოწერის გაუქმება — /stop", fresh: "ახალი დიალოგი" },
+  ru: { open: "Подобрать жильё", title: "Tati · Baylux", hello: DAILY_ENABLED ? "Здравствуйте! Я Тати, помогу подобрать квартиру из объявлений Baylux. Какой город и что ищете: аренду, посуточно или покупку?" : tr("ru", "chat_hello_nd"), ph: "Напишите сообщение…", send: "Отправить", close: "Закрыть", wait: "Печатает…", sub: "Получать подборки в Telegram", subNote: "Нажимая, вы соглашаетесь получать подборки от Baylux в Telegram. Отписаться — /stop", fresh: "Новый диалог" },
+  en: { open: "Find a home", title: "Tati · Baylux", hello: DAILY_ENABLED ? "Hi! I'm Tati. I can help you find a property from Baylux listings. Which city, and are you looking to rent, book daily or buy?" : tr("en", "chat_hello_nd"), ph: "Type a message…", send: "Send", close: "Close", wait: "Typing…", sub: "Get selections in Telegram", subNote: "By tapping, you agree to receive selections from Baylux in Telegram. Unsubscribe — /stop", fresh: "New chat" },
+  ka: { open: "ბინის შერჩევა", title: "თათი · Baylux", hello: DAILY_ENABLED ? "გამარჯობა! მე ვარ თათი, დაგეხმარებით ბინის შერჩევაში Baylux-ის განცხადებებიდან. რომელი ქალაქი და რას ეძებთ: ქირა, დღიური თუ ყიდვა?" : tr("ka", "chat_hello_nd"), ph: "დაწერეთ შეტყობინება…", send: "გაგზავნა", close: "დახურვა", wait: "იწერება…", sub: "შერჩევების მიღება Telegram-ში", subNote: "დაჭერით თანხმდებით, მიიღოთ Baylux-ის შერჩევები Telegram-ში. გამოწერის გაუქმება — /stop", fresh: "ახალი დიალოგი" },
 };
 
 const HIST_KEY = "bxChatHist";

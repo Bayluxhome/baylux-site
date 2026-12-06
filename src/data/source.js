@@ -7,7 +7,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { assessCoords, CITY_CENTER } from "@/lib/geo";
 import { normDeal, normType } from "@/lib/classify";
-import { PHONE } from "@/config";
+import { PHONE, DAILY_ENABLED } from "@/config";
 import { CONDITIONS } from "@/lib/condition";
 import { rowTier, isParsedRow, parserMaxDays, isOwnUnit, verifiedAtRow } from "@/lib/tier";
 
@@ -47,6 +47,7 @@ function groupRows(rows) {
   rows.forEach((r) => {
     const dealU = normDeal(r.deal);
     if (!dealU) { console.warn("listing skipped: unknown deal", r.id, r.deal); return; }
+    if (dealU === "daily" && !DAILY_ENABLED) return; // T-20261206-02: посуточно скрыто флагом (config.js), в базе остаётся
     const parsed = isParsedRow(r);
     if (parsed && parsedCut) { const ts = Date.parse(r.created_at || ""); if (Number.isFinite(ts) && ts < parsedCut) { parsedHidden++; return; } }
     const name = cleanAddress(r.building_name) || "Объект";

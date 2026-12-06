@@ -12,6 +12,7 @@ import { CATALOG_AMENITIES } from "@/lib/amenities";
 import { CONDITIONS } from "@/lib/condition";
 import { getUsdGel } from "@/lib/rate";
 import { verifiedDays, priceEstimate } from "@/lib/market";
+import { DAILY_ENABLED } from "@/config";
 
 export const revalidate = 300;
 
@@ -96,7 +97,7 @@ const DEAL_CHIPS = [
   { key: "sale", lk: "deal_sale" },
   { key: "rent", lk: "deal_rent" },
   { key: "daily", lk: "deal_daily" },
-];
+].filter((c) => DAILY_ENABLED || c.key !== "daily"); // T-20261206-02
 const SORTS = [
   { key: "rec", lk: "sort_rec" },
   { key: "new", lk: "sort_new" },

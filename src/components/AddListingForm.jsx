@@ -7,10 +7,11 @@ import { compressImage } from "@/lib/imageCompress";
 import { trackMeta } from "@/components/MetaPixel";
 import { GE_CITIES } from "@/data/data";
 
-const DEALS = ["sale", "rent", "daily"];
+const DEALS = DAILY_ENABLED ? ["sale", "rent", "daily"] : ["sale", "rent"]; // T-20261206-02: «Посуточно» в форме подачи только при DAILY_ENABLED
 const TYPES = ["Квартира", "Студия", "Дом", "Коммерция", "Офис", "Участок", "Гараж"];
 import { AMENITIES, AMEN_ICON } from "@/lib/amenities";
 import { CONDITIONS } from "@/lib/condition";
+import { DAILY_ENABLED } from "@/config";
 // Города — из единого справочника (раньше здесь был свой список из 6 городов, и объявление
 // нельзя было разместить, например, в Кобулети, хотя в каталоге такой фильтр был).
 const CITIES = GE_CITIES.map((c) => c.name);

@@ -1,6 +1,7 @@
 import { supa } from "@/lib/supabase";
 import { ARTICLES } from "@/data/articles";
 import { entry, sitemapParts, iso } from "@/lib/sitemapData";
+import { DAILY_ENABLED } from "@/config";
 
 // /sitemap.xml — основные страницы: разделы, посадочные, блог, новости, новостройки.
 // Дома и объявления — отдельными файлами /sitemaps/buildings-N.xml и /sitemaps/property-N.xml,
@@ -16,18 +17,18 @@ export default async function sitemap() {
     ...entry("/catalog", fresh, 0.9),
     ...entry("/catalog?deal=sale", fresh, 0.9),
     ...entry("/catalog?deal=rent", fresh, 0.9),
-    ...entry("/catalog?deal=daily", fresh, 0.8),
+    ...(DAILY_ENABLED ? entry("/catalog?deal=daily", fresh, 0.8) : []), // T-20261206-02
     ...entry("/nedvizhimost-batumi", fresh, 1),
     ...entry("/arenda-batumi", fresh, 0.9),
     ...entry("/kupit-kvartiru-batumi", fresh, 0.9),
     ...entry("/apartamenty-batumi", fresh, 0.9),
-    ...entry("/posutochno-batumi", fresh, 0.9),
+    ...(DAILY_ENABLED ? entry("/posutochno-batumi", fresh, 0.9) : []),
     ...entry("/novostroyki", fresh, 0.9),
     ...entry("/novostroyki-batumi", fresh, 0.8),
     ...entry("/nedvizhimost-tbilisi", fresh, 0.9),
     ...entry("/kupit-kvartiru-tbilisi", fresh, 0.9),
     ...entry("/arenda-tbilisi", fresh, 0.9),
-    ...entry("/posutochno-tbilisi", fresh, 0.8),
+    ...(DAILY_ENABLED ? entry("/posutochno-tbilisi", fresh, 0.8) : []),
     // /property-management и /cleaning скрыты (решение Дмитрия 18.11 02:36 Тб)
     ...entry("/realtors", undefined, 0.6),
     ...entry("/about", undefined, 0.5),

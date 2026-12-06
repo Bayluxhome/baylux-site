@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useLang } from "@/components/LangContext";
+import { DAILY_ENABLED } from "@/config";
 
 // { d: сделка, c: категория } → ярлык "сделка · категория"; либо lk: прямой ключ перевода
 const CATS = [
@@ -22,7 +23,7 @@ const CATS = [
   { d: "daily", c: "house", href: "/catalog?deal=daily&cat=house", ic: "🏝️" },
   // Управление и клининг скрыты (решение Дмитрия 18.11 02:36 Тб), вернуть из .bak_20261118m
   { lk: "foot_realtors", href: "/#services", ic: "🤝" },
-];
+].filter((it) => DAILY_ENABLED || it.d !== "daily"); // T-20261206-02: плитки «Посуточно» только при DAILY_ENABLED
 
 const LK_ICON = { cat_jk: "complex", foot_mgmt: "management", foot_cleaning: "cleaning", foot_realtors: "realtors" };
 const iconSrc = (it) => `/icons/${it.lk ? LK_ICON[it.lk] : `${it.d}-${it.c}`}.png`;

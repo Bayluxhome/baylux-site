@@ -4,6 +4,7 @@ import { getAllUnits } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr } from "@/lib/dict";
+import { DAILY_ENABLED } from "@/config";
 
 export const revalidate = 300;
 
@@ -28,7 +29,7 @@ export default async function Page() {
       units={units}
       catalogHref="/catalog?deal=rent&city=Тбилиси"
       crumbLk="nav_rent"
-      extraHref="/posutochno-tbilisi"
+      extraHref={DAILY_ENABLED ? "/posutochno-tbilisi" : undefined}
       extraLk="pt_foot"
     >
       <LandingSeo id="art" units={units} deal="rent" city="Тбилиси" />

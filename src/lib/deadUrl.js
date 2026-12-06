@@ -9,6 +9,7 @@
 import { supa, fetchAll } from "@/lib/supabase";
 import { slugify, cleanAddress } from "@/data/sheet";
 import { normDeal } from "@/lib/classify";
+import { DAILY_ENABLED } from "@/config";
 import { findUnit, findBuilding, buildingForDeadUnit, legacyBuildingSlug, getUnitsForSearch } from "@/data/source";
 
 const LANDING = {
@@ -17,6 +18,7 @@ const LANDING = {
 };
 
 export function landingFor(city, deal) {
+  if (deal === "daily" && !DAILY_ENABLED) deal = "rent"; // T-20261206-02: посуточно скрыто → долгосрочная аренда, без лишнего 301
   const L = LANDING[city];
   if (L && deal && L[deal]) return L[deal];
   if (L) return L.all;

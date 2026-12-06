@@ -4,6 +4,7 @@ import { withLang } from "@/lib/i18nPath";
 import { t as tr, translitAddress, formatDate, cityLabel } from "@/lib/dict";
 import { fmtMoney } from "@/data/data";
 import { getUsdGel } from "@/lib/rate";
+import { DAILY_ENABLED } from "@/config";
 
 // T-20261206-01: текстовый блок посадочных страниц (аренда / посуточно / купить / недвижимость — Батуми, Тбилиси).
 // Все цифры считаются здесь из переданных объявлений (текущая база сайта), ничего не зашито в текст:
@@ -129,7 +130,7 @@ export default async function LandingSeo({ id, units, deal, city }) {
 
       <h3 style={{ color: "var(--navy)", margin: "26px 0 10px", fontSize: 18 }}>{t("lx_rel_h")}</h3>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
-        {(RELATED[id] || []).map((k) => <Link key={k} href={L(PAGES[k])} style={{ color: "var(--gold-dk)", fontWeight: 600 }}>{t("lx_l_" + k)} →</Link>)}
+        {(RELATED[id] || []).filter((k) => DAILY_ENABLED || (k !== "pob" && k !== "pot")).map((k) => <Link key={k} href={L(PAGES[k])} style={{ color: "var(--gold-dk)", fontWeight: 600 }}>{t("lx_l_" + k)} →</Link>)}
       </div>
     </section>
   );

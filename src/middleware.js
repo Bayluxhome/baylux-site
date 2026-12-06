@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DAILY_ENABLED } from "@/config";
 
 // ───────────────────────────── Язык в адресе ─────────────────────────────
 // С 21.09.2026 каждая страница живёт по трём адресам: /ru/…, /en/…, /ka/….
@@ -100,6 +101,9 @@ async function deadCheck(req, event, inner, lang) {
   return null;
 }
 
+// T-20261206-02: адреса раздела «Посуточно» → долгосрочная аренда (пока DAILY_ENABLED=false).
+const DAILY_OFF = { "/posutochno-batumi": "/arenda-batumi", "/posutochno-tbilisi": "/arenda-tbilisi" };
+
 // Путь для проверки витрины: снимаем %-кодирование (до 3 слоёв), обратные и повторные слэши, регистр.
 function normPath(p) {
   let s = p;
@@ -118,6 +122,18 @@ export async function middleware(req, event) {
   if (/^\/(api|_next)/.test(pathname) || pathname.includes(".")) return NextResponse.next();
 
   const m = LANG_RE.exec(pathname);
+
+  // T-20261206-02: раздел «Посуточно» выключен (DAILY_ENABLED в config.js) → 301 на долгосрочную аренду, сразу в языковую ветку.
+  if (!DAILY_ENABLED) {
+    const innerD = (m ? (pathname.replace(LANG_RE, "") || "/") : pathname).replace(/(.)\/+$/, "$1");
+    const toD = DAILY_OFF[innerD] || (innerD === "/catalog" && url.searchParams.get("deal") === "daily" ? "/catalog" : null);
+    if (toD) {
+      const target = url.clone();
+      target.pathname = `/${m ? m[1] : pickLang(req)}${toD}`;
+      if (target.searchParams.get("deal") === "daily") target.searchParams.set("deal", "rent");
+      return NextResponse.redirect(target, 301);
+    }
+  }
   const colToken = url.searchParams.get("c") || "";
   const isShared = (p) => p.startsWith("/c/") || (p.startsWith("/property/") && /^[A-Za-z0-9_-]{8,32}$/.test(colToken));
 

@@ -9,6 +9,7 @@ import { withLang } from "@/lib/i18nPath";
 import LeadButton from "@/components/LeadButton";
 import AppInstall from "@/components/AppInstall";
 import AccountMenu, { AccountAvatar, noteAccount } from "@/components/AccountMenu";
+import { DAILY_ENABLED } from "@/config";
 
 const LANGS = [
   { code: "ka", label: "GE", name: "ქართული", cc: "ge" },
@@ -50,10 +51,11 @@ const NAV = [
     { lk: "cat_jk", href: "/novostroyki?kind=apartments" },
     { lk: "cat_cottage", href: "/novostroyki?kind=cottages" },
   ] },
-  { label: "Посуточно", href: "/catalog?deal=daily", sub: [
+  // T-20261206-02: пункт «Посуточно» показывается только при DAILY_ENABLED (config.js)
+  ...(DAILY_ENABLED ? [{ label: "Посуточно", href: "/catalog?deal=daily", sub: [
     { d: "daily", c: "apartment", href: "/catalog?deal=daily&cat=apartment" },
     { d: "daily", c: "house", href: "/catalog?deal=daily&cat=house" },
-  ] },
+  ] }] : []),
   // Управление и клининг скрыты (решение Дмитрия 18.11 02:36 Тб), вернуть из .bak_20261118m
   { label: "Услуги", href: "/realtors", sub: [
     { lk: "foot_realtors", href: "/realtors" },

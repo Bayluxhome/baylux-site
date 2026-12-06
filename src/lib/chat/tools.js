@@ -7,6 +7,7 @@ import { canonAmenity } from "@/lib/amenities";
 import { normCondition, detectCondition } from "@/lib/condition";
 import { supa, fetchAll } from "@/lib/supabase";
 import { getUnitsForSearch, invalidateBuildingsIfBad } from "@/data/source";
+import { DAILY_ENABLED } from "@/config";
 import { stripPrivate } from "@/lib/privacy";
 import { newToken, itemSnapshot } from "@/lib/collections";
 import { deliverLead, listingForLead } from "@/lib/leads";
@@ -148,6 +149,11 @@ async function geocodeNear(text, cityArg) {
 }
 
 export async function runSearch(input, ctx) {
+  // T-20261206-02: посуточно выключено (DAILY_ENABLED в config.js) — посуточные не ищем, предлагаем долгосрочную аренду.
+  if (!DAILY_ENABLED && /^(daily|short|nightly|gunluk|посуточн|დღიურ)/i.test(String(input?.deal || "").trim())) {
+    ctx.flags?.push("daily:disabled");
+    return { ok: true, total: 0, shown: 0, items: [], daily_disabled: true, note: "Посуточных объектов сейчас нет. Скажи клиенту на его языке: «Сейчас посуточных объектов нет, могу подобрать долгосрочную аренду» и спроси, подходит ли долгосрочная аренда (тогда ищи с deal=rent)." };
+  }
   let units;
   try { units = await publicUnits(ctx); }
   catch (e) {

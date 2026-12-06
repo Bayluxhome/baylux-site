@@ -12,6 +12,12 @@ export const CLARITY_ID = process.env.NEXT_PUBLIC_CLARITY_ID || "";
 // Meta (Facebook) Pixel — для рекламы в Meta (22.10.2026). ID публичный, его видно в коде любой страницы.
 export const META_PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID || "1882083989620789";
 
+// Раздел «Посуточно» (T-20261206-02, «да» Дмитрия 06.12): false — скрыт из меню, фильтров, главной, подвала,
+// формы подачи и Tati; /posutochno-batumi|tbilisi и /catalog?deal=daily → 301 на долгосрочную аренду (middleware),
+// из sitemap убраны; посуточные объявления в выдаче не показываются (data/source.js), из базы ничего не удаляется.
+// Вернуть раздел: true в этой строке.
+export const DAILY_ENABLED = false;
+
 export const TG_BOT = "baylux_leads_bot"; // имя бота для входа через Telegram
 export const TG_CONTACT = "bayluxhome"; // основной Telegram-контакт (владелец/агентство), без @ — фолбэк для объявлений без личного ника автора
 

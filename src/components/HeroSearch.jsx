@@ -6,8 +6,9 @@ import { GE_CITIES, CAT_LABEL } from "@/data/data";
 import { useFilter } from "./FilterContext";
 import { useLang } from "./LangContext";
 import { cityLabel } from "@/lib/dict";
+import { DAILY_ENABLED } from "@/config";
 
-const TABS = [["sale", "tab_sale"], ["rent", "tab_rent"], ["new", "tab_new"], ["daily", "tab_daily"]];
+const TABS = [["sale", "tab_sale"], ["rent", "tab_rent"], ["new", "tab_new"], ["daily", "tab_daily"]].filter(([k]) => DAILY_ENABLED || k !== "daily"); // T-20261206-02
 const TYPE_BY_TAB = {
   new: ["apartment", "house", "commercial", "office", "garage"],
   daily: ["apartment", "house"],

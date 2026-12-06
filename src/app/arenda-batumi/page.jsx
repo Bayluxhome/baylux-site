@@ -7,6 +7,7 @@ import { stripPrivate } from "@/lib/privacy";
 import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr } from "@/lib/dict";
+import { DAILY_ENABLED } from "@/config";
 
 export const revalidate = 300;
 
@@ -73,9 +74,9 @@ export default async function ArendaBatumiPage() {
         ))}
       </ul>
 
-      <p style={{ margin: "8px 0 22px", fontSize: 15 }}>
+      {DAILY_ENABLED && <p style={{ margin: "8px 0 22px", fontSize: 15 }}>
         <Link href={withLang(lang, "/posutochno-batumi")} style={{ color: "var(--gold-dk)", fontWeight: 600 }}>{t("ar_daily_q")} →</Link>
-      </p>
+      </p>}
 
       <h2 style={{ color: "var(--navy)", margin: "10px 0 14px" }}>{t("ar_list_h")}</h2>
 

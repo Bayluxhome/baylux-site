@@ -10,6 +10,7 @@ import { getBuildingsList, getAllUnits, getOwnUnits } from "@/data/source";
 import { getLang } from "@/lib/serverLang";
 import { t as tr } from "@/lib/dict";
 import { withLang } from "@/lib/i18nPath";
+import { DAILY_ENABLED } from "@/config";
 
 export const revalidate = 300;
 
@@ -59,7 +60,7 @@ export default async function HomePage() {
       ["/nedvizhimost-batumi", t("nbt_h1")], ["/kupit-kvartiru-batumi", t("pop_buy_btm")], ["/arenda-batumi", t("pop_rent_btm")],
       ["/posutochno-batumi", t("pop_daily_btm")], ["/novostroyki-batumi", t("pop_new_btm")], ["/apartamenty-batumi", t("pop_apt_btm")],
       ["/kupit-kvartiru-tbilisi", t("pop_buy_tbi")], ["/arenda-tbilisi", t("pop_rent_tbi")], ["/posutochno-tbilisi", t("pop_daily_tbi")],
-    ];
+    ].filter(([h]) => DAILY_ENABLED || !h.startsWith("/posutochno")); // T-20261206-02
     return (<><TatiHomePage /><NewsStrip /><SeoTail t={t} lang={lang} popular={popular} /></>);
   }
   const BUILDINGS = (await getBuildingsList()).map((b) => slimBuilding(b, 1));
@@ -84,7 +85,7 @@ export default async function HomePage() {
     ["/kupit-kvartiru-tbilisi", t("pop_buy_tbi")],
     ["/arenda-tbilisi", t("pop_rent_tbi")],
     ["/posutochno-tbilisi", t("pop_daily_tbi")],
-  ];
+  ].filter(([h]) => DAILY_ENABLED || !h.startsWith("/posutochno")); // T-20261206-02
 
   return (
     <>

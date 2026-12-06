@@ -5,6 +5,7 @@ export const LANGS = ["ru", "en", "ka"];
 export const DICT = {
   ru: {
     nav_sale: "Продажа", nav_rent: "Аренда", nav_new: "Новостройки", nav_daily: "Посуточно", nav_services: "Услуги",
+    tati_no_daily: "Сейчас посуточных объектов нет, могу подобрать долгосрочную аренду.", chat_hello_nd: "Здравствуйте! Я Тати, помогу подобрать квартиру из объявлений Baylux. Какой город и что ищете: аренду или покупку?",
     search: "Поиск", login: "Войти", cabinet: "Кабинет", sell: "Сдать / продать", favorites: "Избранное", allGeorgia: "Вся Грузия",
     hero_pre: "Недвижимость в", hero_post: "— купить, продать, снять или сдать",
     hero_sub: "Проверенные квартиры, дома и апартаменты по всей Грузии — без дублей и фейков. Прозрачные цены, честные условия и помощь местной команды на каждом шаге сделки.",
@@ -919,6 +920,7 @@ export const DICT = {
   },
   en: {
     nav_sale: "Buy", nav_rent: "Rent", nav_new: "New buildings", nav_daily: "Daily", nav_services: "Services",
+    tati_no_daily: "We have no daily rentals right now, but I can find you a long-term rental.", chat_hello_nd: "Hi! I'm Tati. I can help you find a property from Baylux listings. Which city, and are you looking to rent or buy?",
     search: "Search", login: "Sign in", cabinet: "Account", sell: "Sell / rent out", favorites: "Saved", allGeorgia: "All Georgia",
     hero_pre: "Real estate in", hero_post: "— buy, sell, rent or let",
     hero_sub: "Verified apartments, houses and aparthotels across Georgia — no duplicates or fakes. Transparent prices, fair terms and help from a local team at every step.",
@@ -1818,6 +1820,7 @@ export const DICT = {
   },
   ka: {
     nav_sale: "ყიდვა", nav_rent: "ქირა", nav_new: "ახალი კორპუსები", nav_daily: "დღიურად", nav_services: "სერვისები",
+    tati_no_daily: "ამჟამად დღიური ქირის ობიექტები არ გვაქვს, შემიძლია გრძელვადიანი ქირა შეგირჩიოთ.", chat_hello_nd: "გამარჯობა! მე ვარ თათი, დაგეხმარებით ბინის შერჩევაში Baylux-ის განცხადებებიდან. რომელი ქალაქი და რას ეძებთ: ქირა თუ ყიდვა?",
     search: "ძებნა", login: "შესვლა", cabinet: "კაბინეტი", sell: "გაყიდვა / გაქირავება", favorites: "რჩეული", allGeorgia: "მთელი საქართველო",
     hero_pre: "უძრავი ქონება —", hero_post: "ყიდვა, გაყიდვა, ქირაობა ან გაქირავება",
     hero_sub: "შემოწმებული ბინები, სახლები და აპარტამენტები მთელ საქართველოში — დუბლიკატებისა და ყალბი განცხადებების გარეშე. გამჭვირვალე ფასები და ადგილობრივი გუნდის დახმარება.",

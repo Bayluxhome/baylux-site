@@ -8,7 +8,7 @@ import { getLang } from "@/lib/serverLang";
 import { altFor, withLang } from "@/lib/i18nPath";
 import { t as tr, translitAddress } from "@/lib/dict";
 import { fmtMoney } from "@/data/data";
-import { SITE_URL } from "@/config";
+import { SITE_URL, DAILY_ENABLED } from "@/config";
 
 // Главная посадочная под запрос «недвижимость в Батуми» (22.10.2026).
 // Живые цифры из базы (сколько объектов, медианы цен), ссылки на все разделы по Батуми,
@@ -61,7 +61,7 @@ export default async function NedvizhimostBatumiPage() {
   const sections = [
     ["/kupit-kvartiru-batumi", t("nbt_s_buy"), sale.length],
     ["/arenda-batumi", t("nbt_s_rent"), rent.length],
-    ["/posutochno-batumi", t("nbt_s_daily"), daily.length],
+    ...(DAILY_ENABLED ? [["/posutochno-batumi", t("nbt_s_daily"), daily.length]] : []), // T-20261206-02
     ["/novostroyki", t("nbt_s_new"), null],
     ["/apartamenty-batumi", t("nbt_s_apart"), null],
     ["/property-management", t("nbt_s_mgmt"), null],
@@ -104,7 +104,7 @@ export default async function NedvizhimostBatumiPage() {
         {stat(all.length, t("nbt_st_all"))}
         {stat(sale.length, t("nbt_st_sale"))}
         {stat(rent.length, t("nbt_st_rent"))}
-        {stat(daily.length, t("nbt_st_daily"))}
+        {DAILY_ENABLED && stat(daily.length, t("nbt_st_daily"))}
         {m2 ? stat(fmtMoney(m2, "USD"), t("nbt_st_m2")) : null}
         {rentMed ? stat(fmtMoney(rentMed, "USD"), t("nbt_st_rentmed")) : null}
       </div>
